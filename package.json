@@ -1,0 +1,15 @@
+{
+  "name": "biggerfish",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "bun test packages/api/test",
+    "test:api": "bun test packages/api/test",
+    "typecheck": "bun run --cwd packages/api typecheck",
+    "demo": "bun scripts/demo.ts"
+  }
+}

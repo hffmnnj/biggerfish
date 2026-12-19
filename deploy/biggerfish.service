@@ -1,0 +1,15 @@
+[Unit]
+Description=BiggerFish search API (TinyFish + Liquid D1.2 reranking)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Documents/biggerfish/packages/api
+Environment=OPENCODE_CONFIG_DIR=%h/.config/opencode-v2
+ExecStart=%h/.bun/bin/bun run src/server.ts
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
