@@ -8,4 +8,4 @@ BiggerFish is a standalone web search API and OpenCode V2 plugin built on TinyFi
 
 ## Status
 
-Packages land in separate pull requests: standalone API first, then the OpenCode V2 plugin. See package READMEs and `docs/` for contracts, deployment, and the live before/after demo.
+The standalone API is available in `packages/api` (run `bun run --cwd packages/api start`, then `bun run demo`). The OpenCode V2 plugin lands in a follow-up pull request. See package READMEs, `deploy/biggerfish.service`, and `docs/DECISIONS.md` for the ranking contract, truth table, deployment, and rollback.
