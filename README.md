@@ -23,5 +23,6 @@ bun run demo                       # live before/after TinyFish demo
 - `deploy/biggerfish.service` — systemd user unit
 - `scripts/demo.ts` — before/after demo script
 - `docs/DECISIONS.md` — ranking truth table, rubric, receipts, rollout/rollback
+- `docs/DEMO.md` — generated live TinyFish before/after demo
 
 See package READMEs for installation, endpoint and tool details.

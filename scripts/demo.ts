@@ -44,8 +44,12 @@ const cases: DemoCase[] = [
     purpose: "Find official documentation and model details for Liquid D1.2",
   },
   {
-    query: "python 3.13 free-threading performance",
-    purpose: "Find primary benchmarks and official documentation about Python 3.13 free-threaded build performance",
+    query: "systemd user service environment variables",
+    purpose: "Find official systemd documentation for setting environment variables in a user service",
+  },
+  {
+    query: "postgres 18 uuidv7 built-in functions",
+    purpose: "Find official PostgreSQL documentation for generating UUIDv7 values",
   },
 ];
 
@@ -84,4 +88,4 @@ for (const item of cases) {
   lines.push(`Receipt: applied=${body.ranking.applied}, reason=${body.ranking.reason}, model=${body.ranking.model}, rubric=${body.ranking.rubric}, latency=${body.ranking.latency_ms}ms, cost=${body.ranking.usage.cost ?? "unknown"}.`, "");
 }
 
-console.log(lines.join("\n"));
+console.log(lines.join("\n").trimEnd());
