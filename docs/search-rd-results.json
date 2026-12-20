@@ -375,5 +375,46 @@
         ]
       }
     ]
+  },
+  "paper_search_2026": {
+    "titles": 4,
+    "aspect_queries": 4,
+    "papers": 4,
+    "arms": [
+      {
+        "arm": "exa",
+        "title_hit_at_1": 4,
+        "aspect_hit_at_1": 4,
+        "paper_rows": 80,
+        "rows_with_2026_metadata": 80
+      },
+      {
+        "arm": "firecrawl-web",
+        "title_hit_at_1": 1,
+        "aspect_hit_at_1": 0,
+        "paper_rows": 80,
+        "rows_with_2026_metadata": 0
+      },
+      {
+        "arm": "firecrawl-index",
+        "title_hit_at_1": 3,
+        "aspect_hit_at_1": 3,
+        "paper_rows": 80,
+        "rows_with_2026_metadata": 80
+      },
+      {
+        "arm": "biggerfish",
+        "title_hit_at_1": 4,
+        "aspect_hit_at_1": 3,
+        "paper_rows": 41,
+        "rows_with_2026_metadata": 41
+      }
+    ],
+    "full_abstract_replay": {
+      "questions": 4,
+      "snippet_ready_verified": 2,
+      "publisher_abstract_ready_verified": 4,
+      "automatic_page_fetch_added": false
+    }
   }
 }

@@ -1,0 +1,41 @@
+{
+  "request": {
+    "query": "Attribution, Citation, and Quotation: A Survey of Evidence-based Text Generation with Large Language Models",
+    "purpose": "How many papers does the 2026 ACL survey 'Attribution, Citation, and Quotation' review?",
+    "domain_type": "research_paper",
+    "pub_year_min": 2026,
+    "pub_year_max": 2026,
+    "profile": "thorough",
+    "answer": true,
+    "verify_answer": true,
+    "followup": false
+  },
+  "response_excerpt": {
+    "results": [
+      {
+        "position": 1,
+        "title": "Attribution, citation, and quotation: A survey of evidence-based text generation with large language models",
+        "venue": "… of the 64th Annual Meeting of …",
+        "pub_year": 2026,
+        "citation_count": 28,
+        "url": "https://aclanthology.org/2026.acl-long.1430/"
+      }
+    ],
+    "answer": {
+      "status": "ready",
+      "basis": "initial_search_snippets",
+      "verification": "liquid_support",
+      "parts": [
+        {
+          "text": "The survey systematically analyzes 134 papers.",
+          "citation": {
+            "position": 1,
+            "url": "https://aclanthology.org/2026.acl-long.1430/",
+            "quote": "we systematically analyze 134 papers",
+            "source": "search_snippet"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -89,6 +89,8 @@ Live BiggerFish example using `profile=thorough`, `answer=true`, and `verify_ans
 >
 > [Source](https://aclanthology.org/2026.acl-long.1430/): “we systematically analyze 134 papers”.
 
+The [example request and response](verified-paper-brief.example.json) include the returned paper year and citation position.
+
 Pass `domain_type=research_paper&pub_year_min=2026&pub_year_max=2026` for 2026-only indexed papers. BiggerFish maps TinyFish's `year` and `cited_by_count` to `pub_year` and `citation_count`, and excludes unknown or out-of-range years when a bound is set. The year is provider metadata; verify first publication dates with the archive or publisher.
 
 Four named papers, each queried by title and again by research aspect:
