@@ -1,0 +1,47 @@
+{
+  "name": "biggerfish-mcp",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "MCP server for BiggerFish: clean evidence search, page-to-Markdown extraction, and structured attachments.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hffmnnj/biggerfish.git",
+    "directory": "packages/mcp-biggerfish"
+  },
+  "homepage": "https://github.com/hffmnnj/biggerfish#readme",
+  "bugs": {
+    "url": "https://github.com/hffmnnj/biggerfish/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "search",
+    "biggerfish",
+    "tinyfish",
+    "markdown",
+    "llm",
+    "rag"
+  ],
+  "bin": {
+    "biggerfish-mcp": "./bin/biggerfish-mcp.js"
+  },
+  "exports": {
+    ".": "./src/server.js",
+    "./client": "./src/client.js",
+    "./format": "./src/format.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "bun test test",
+    "check": "node --check bin/biggerfish-mcp.js && node --check src/server.js && node --check src/client.js && node --check src/format.js"
+  }
+}

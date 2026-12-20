@@ -1,20 +1,20 @@
 # hffmnnj.biggerfish (OpenCode V2 plugin)
 
-OpenCode V2 plugin that connects OpenCode to the [BiggerFish Rust API](../api-rs/README.md). It exposes a Code Mode tool namespace and a native websearch provider; TinyFish, Liquid and AI provider keys stay in the standalone API, never in OpenCode config or plugin options.
+OpenCode V2 plugin that connects OpenCode to the [BiggerFish Rust API](https://github.com/hffmnnj/biggerfish/tree/main/packages/api-rs). It exposes a Code Mode tool namespace and a native websearch provider; TinyFish, Liquid and AI provider keys stay in the standalone API, never in OpenCode config or plugin options.
 
 ## Prerequisites
 
-Run the BiggerFish Rust API service on loopback (default `http://127.0.0.1:4137`). See `../api-rs/README.md` and `deploy/biggerfish.service`.
+Run the BiggerFish Rust API service on loopback (default `http://127.0.0.1:4137`). See the [root quick start](https://github.com/hffmnnj/biggerfish#quick-start), [API docs](https://github.com/hffmnnj/biggerfish/tree/main/packages/api-rs), and `deploy/biggerfish.service`.
 
 ## Install
 
-Add the plugin to the `plugins` array in `opencode.json(c)` and select its native websearch provider:
+Install from npm (or use a local path while developing) and add it to the `plugins` array in `opencode.json(c)`, then select its native websearch provider:
 
 ```jsonc
 {
   "plugins": [
     {
-      "package": "/home/james/Documents/biggerfish/packages/opencode-biggerfish",
+      "package": "hffmnnj.biggerfish",
       "options": {
         "apiUrl": "http://127.0.0.1:4137"
       }
