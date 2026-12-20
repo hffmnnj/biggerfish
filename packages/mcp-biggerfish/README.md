@@ -1,12 +1,12 @@
 # biggerfish-mcp
 
-MCP server for [BiggerFish](../../README.md): **tiny fish but better**. Give any MCP client clean evidence search, page-to-Markdown extraction, structured attachments, D1.3-rated passages, and automatic `llms.txt` discovery through a single loopback API.
+MCP server for [BiggerFish](https://github.com/hffmnnj/biggerfish#readme): **tiny fish but better**. Give any MCP client clean evidence search, page-to-Markdown extraction, structured attachments, D1.3-rated passages, and automatic `llms.txt` discovery through a single loopback API.
 
 `biggerfish-mcp` is a zero-dependency Node.js stdio server. TinyFish, Liquid D1.3, and AI keys stay in the BiggerFish service, never in MCP client config.
 
 ## Prerequisites
 
-Run the BiggerFish Rust API (default `http://127.0.0.1:4137`). See the root [quick start](../../README.md#quick-start) and [API docs](../api-rs/README.md).
+Run the BiggerFish Rust API (default `http://127.0.0.1:4137`). See the root [quick start](https://github.com/hffmnnj/biggerfish#quick-start) and [API docs](https://github.com/hffmnnj/biggerfish/blob/main/packages/api-rs/README.md).
 
 ## Add to an MCP client
 
