@@ -54,6 +54,8 @@ The paced TinyFish-backed repeat had **zero** HTTP 429s. TinyFish had one reader
 
 The follow-up found **32 new sources** across 17 of 44 attempted expansions (86 candidate search calls). Eleven attempts timed out and 16 added nothing after screening. Against current BiggerFish it gained 4.17 DeepSearchQA F1 points, changed BrowseComp by 0 points, and added 1.23 seconds to the median search call. That is not enough evidence to turn it on by default.
 
+We also tested a stricter cutoff for very weak first pages. Based on eight development searches, we predeclared a cutoff of 1.82 for the best Liquid relevance score, then tested what it would have skipped on 16 disjoint queries. It would have prevented just one of eight attempts, and that attempt added three sources. We did not adopt the cutoff.
+
 Observed search costs: Exa reported **$0.007/search** for 81 answer-run searches; Firecrawl reported **144 credits** for 95 searches. OpenAI's native answer requests reported **$2.377** across 32 tasks, excluding judging. TinyFish search billing was not present in our receipts. BiggerFish's observed Muse token usage implies **$0.000137** per measured current Balanced search (76 of 87) and **$0.000165** for candidate searches (72 of 86), excluding TinyFish, Liquid, and the reader.
 
 ### How to read the AA-scale estimate
@@ -78,6 +80,8 @@ The extra check took a median **217 ms** across the seven verified drafts and co
 The first live trial was less favorable: only **1 of 12** natural searches produced a brief, with or without the support check. Replaying the same newer live result pools showed no coverage gain from giving fewer results more context, so we kept the existing candidate count. We did keep support for a brief from one strong result and validated it against the live API. Asking for each of four papers by title found one eligible result each; only the survey yielded a verified brief, two lacked the needed evidence in their snippets, and one Muse completion was unavailable. A separate six-question OpenAI native probe returned six cited answers (median **3.34 s**, average **$0.01125** per answer request). These small comparisons have different browsing and evidence budgets.
 
 In a paired replay of those four one-paper searches, **2/4** generated a verified answer from the original snippets and **4/4** from the full publisher abstracts. Abstracts were downloaded from the primary pages and supplied as fixed test inputs; their fetch time is not included. A separate explicit TinyFetch attempt for MAPLE returned `tinyfish_forbidden`. This supports adding a deliberate reading step where available, not allowing Muse to open arbitrary pages automatically.
+
+Across 16 fixed live result pages, quote-only mode found seven usable verbatim excerpts on six requests. Checked brief mode produced three answers. Use the quote option for source discovery when the snippets may contain useful evidence without supporting a complete answer.
 
 Live BiggerFish example using `profile=thorough`, `answer=true`, and `verify_answer=true`:
 
@@ -117,3 +121,5 @@ bun scripts/bench-score.ts product.jsonl
 ```
 
 Use `--arms exa,firecrawl,openai-native` for the external comparison and supply the matching credentials as environment variables or documented key-file flags. Firecrawl is paced separately, at least 7.5 seconds between starts. These queues coordinate only within one process.
+
+Use `--search-budget` and `--turn-budget` to vary the shared reader limits in a separate sensitivity run. These flags do not change the provider-managed OpenAI native bundle.
