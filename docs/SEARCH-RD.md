@@ -69,7 +69,7 @@ The estimate transfers the local **paired** public-component changes against Tin
 | Current Balanced | −2.35 points | −8.33 points | **67.6** |
 | Candidate with one follow-up | +1.82 points | −8.33 points | **69.0** |
 
-For the candidate, paired 95% bootstrap limits on this sample were **−13.9 to +17.0** DeepSearchQA points and **−33.3 to +16.7** BrowseComp points. These results do not establish a ranking. The candidate's point estimate is below TinyFish's official score and the named AA comparators, even though TinyFish led the provider swaps in our smaller local answer study. Different limits and question sets are sufficient to produce different rankings.
+For the candidate, paired 95% bootstrap limits on this sample were **−13.9 to +17.0** DeepSearchQA points and **−33.3 to +16.7** BrowseComp points. Against TinyFish it won one BrowseComp item, lost two, and tied nine. A single BrowseComp item moves the AA-scale scenario by 2.78 points. These results do not establish a ranking. The candidate's point estimate is below TinyFish's official score and the named AA comparators, even though TinyFish led the provider swaps in our smaller local answer study. Different limits and question sets are sufficient to produce different rankings.
 
 ## Cited briefs and 2026 research
 

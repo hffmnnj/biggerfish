@@ -2,6 +2,8 @@
   "run_date_local": "2026-12-19",
   "official_aa": false,
   "baseline_revision": "008604a436c5c766bb4ebb005a07b4621f66a82f",
+  "frozen_candidate_source_manifest_sha256": "ea481898a45502c2b4971b95c36b38b08812456702b5525c82aa0d1110bb04f9",
+  "paired_fixture_file_sha256": "0a351d92b84d63ceea38106e74a8a487f1b0140b1cbe0f4888014bae314e72b9",
   "model": {
     "search_judgment": "liquid/d1.3-20261210",
     "search_generation": "meta/muse-ember-1.1",
