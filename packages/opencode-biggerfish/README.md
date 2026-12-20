@@ -1,6 +1,6 @@
 # hffmnnj.biggerfish (OpenCode V2 plugin)
 
-OpenCode V2 plugin that connects OpenCode to the [BiggerFish Rust API](https://github.com/hffmnnj/biggerfish/tree/main/packages/api-rs). It exposes a Code Mode tool namespace and a native websearch provider; TinyFish, Liquid and AI provider keys stay in the standalone API, never in OpenCode config or plugin options.
+OpenCode V2 plugin that connects OpenCode to the [BiggerFish Rust API](https://github.com/hffmnnj/biggerfish/tree/main/packages/api-rs). For MCP clients outside OpenCode, use [`biggerfish-mcp`](https://github.com/hffmnnj/biggerfish/tree/main/packages/mcp-biggerfish). It exposes a Code Mode tool namespace and a native websearch provider; TinyFish, Liquid and AI provider keys stay in the standalone API, never in OpenCode config or plugin options.
 
 ## Prerequisites
 

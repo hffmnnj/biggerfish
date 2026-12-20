@@ -49,6 +49,8 @@ Every search returns `results` plus a `ranking` receipt with:
 
 Result rows add extractive evidence when enrichment is enabled: `snippet` is a clean query-relevant extract, `passages` are up to four rated passages, `attachment.markdown` is a bounded clean Markdown block, and `llms_txt` carries relevant excerpts from a discovered site index. The response also includes a top-level `attachments` array when attachments exist.
 
+Requests with `rerank=false` (or a server with `BIGGERFISH_RERANK=off`) return native TinyFish order without query planning, filtering, or enrichment.
+
 ### Enrichment pipeline
 
 For Balanced and above, the server:

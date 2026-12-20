@@ -13,12 +13,23 @@ const arms = results.paired_answers?.arms ?? [];
 const tiny = arms.find((a) => a.arm === "tinyfish");
 const rust = arms.find((a) => a.arm === "candidate");
 if (!tiny || !rust) throw new Error("paired_answers arms missing tinyfish/candidate");
-const dsqa = { tiny: tiny.quality.deepsearchqa.score * 100, rust: rust.quality.deepsearchqa.score * 100 };
-const bc = { tiny: tiny.quality.browsecomp.score * 100, rust: rust.quality.browsecomp.score * 100 };
+const cleanDsqa = { tiny: tiny.quality.deepsearchqa.score * 100, rust: rust.quality.deepsearchqa.score * 100 };
+const cleanBc = { tiny: tiny.quality.browsecomp.score * 100, rust: rust.quality.browsecomp.score * 100 };
+const repeated = results.repeated_paired_runs?.aggregate ?? null;
+const repArms = repeated?.arms ?? null;
+const repAa = repeated?.conditional_aa ?? null;
+const repRuns = results.repeated_paired_runs?.run_summaries ?? null;
+const dsqa = repArms ? { tiny: repArms.tinyfish.deepsearchqa * 100, rust: repArms.candidate.deepsearchqa * 100 } : cleanDsqa;
+const bc = repArms ? { tiny: repArms.tinyfish.browsecomp * 100, rust: repArms.candidate.browsecomp * 100 } : cleanBc;
 const aa = results.conditional_aa?.scenario_aa_point_estimates?.[0] ?? {};
-const estimate = Number(aa.estimate ?? 0);
-const dsqaDelta = Number(aa.dsqa_delta ?? (dsqa.rust - dsqa.tiny));
-const bcDelta = Number(aa.browsecomp_delta ?? (bc.rust - bc.tiny));
+const estimate = Number(repAa?.estimate ?? aa.estimate ?? 0);
+const dsqaDelta = Number(repAa?.dsqa_delta_points ?? aa.dsqa_delta ?? (dsqa.rust - dsqa.tiny));
+const bcDelta = Number(repAa?.browsecomp_delta_points ?? aa.browsecomp_delta ?? (bc.rust - bc.tiny));
+const dsqaCi = repAa?.dsqa_ci95_points ?? aa.dsqa_conditional_interval ?? [0, 0];
+const bcCi = repAa?.browsecomp_ci95_points ?? aa.browsecomp_conditional_interval ?? [0, 0];
+const repExactRust = Math.round(repArms?.candidate.exact_both ?? 0);
+const repExactTiny = Math.round(repArms?.tinyfish.exact_both ?? 0);
+const runEst = repRuns ? [repRuns.earlier_rust_revision?.conditional_aa?.estimate, repRuns.final_clean_source?.conditional_aa?.estimate].filter((v) => typeof v === "number") : [];
 const fmt1 = (n) => Number(n).toFixed(1);
 const fmt2 = (n) => Number(n).toFixed(2);
 const signed = (n) => (n > 0 ? "+" : "") + (Math.abs(n) > 1 ? fmt1(n) : fmt2(n));
@@ -26,8 +37,8 @@ const usd = (n) => "$" + (n >= 0.001 ? n.toFixed(5) : n.toFixed(6));
 const signedMinus = (n) => (n < 0 ? "−" : "") + fmt1(Math.abs(n));
 
 // Illustrative model cost model from observed benchmark token volume (Dec 20, 2026).
-const LLM_TOKENS = { input: 1780, output: 220 };   // refiner + planner per enriched Balanced search
-const DECISION_TOKENS = { input: 7127 };           // Liquid D1.3 decision per enriched Balanced search
+const LLM_TOKENS = { input: 1950, output: 245 };   // refiner + planner per enriched Balanced search
+const DECISION_TOKENS = { input: 6801 };           // Liquid D1.3 decision per enriched Balanced search
 const llmCost = (inputPerM, outputPerM) => (LLM_TOKENS.input * inputPerM + LLM_TOKENS.output * outputPerM) / 1e6;
 const decisionCost = (inputPerM) => (DECISION_TOKENS.input * inputPerM) / 1e6;
 const tiers = {
@@ -95,8 +106,8 @@ h1 em { color: #8ee7c8; font-style: italic; }
 .result { margin-top: 14px; padding-top: 13px; border-top: 1px solid rgba(143,217,194,.13); }
 .rtitle { font-size: 15px; font-weight: 700; color: #f1eee3; }
 .rurl { margin-top: 3px; font-size: 11px; color: #7fa79b; }
-.snippet { margin-top: 9px; max-width: 292px; font-size: 12px; line-height: 1.45; color: #9eb9af; }
-.bars { display: flex; gap: 5px; align-items: end; height: 42px; width: 238px; margin-top: 12px; }
+.snippet { margin-top: 9px; max-width: 222px; font-size: 12px; line-height: 1.45; color: #9eb9af; }
+.bars { display: flex; gap: 5px; align-items: end; height: 42px; width: 205px; margin-top: 12px; }
 .bars i { display: block; width: 18%; border-radius: 4px 4px 2px 2px; background: linear-gradient(180deg, #8ee7c8, #3e907e); opacity: .9; }
 .bars i:nth-child(1) { height: 82%; } .bars i:nth-child(2) { height: 64%; } .bars i:nth-child(3) { height: 54%; } .bars i:nth-child(4) { height: 40%; } .bars i:nth-child(5) { height: 30%; opacity: .5; }
 .float { position: absolute; right: 0; bottom: 4px; width: 205px; padding: 15px 17px; border-radius: 15px; background: #f0e8d6; color: #0c2422; transform: rotate(2.4deg); box-shadow: 0 20px 44px rgba(0,0,0,.38); }
@@ -135,7 +146,7 @@ h1 em { color: #8ee7c8; font-style: italic; }
           <div class="bars"><i></i><i></i><i></i><i></i><i></i></div>
         </div>
       </div>
-      <div class="float"><strong>${fmt1(estimate)}</strong><span>conditional AA Search Index estimate*</span><small>exploratory · paired holdout · not official</small></div>
+      <div class="float"><strong>${fmt1(estimate)}</strong><span>conditional AA Search Index estimate*</span><small>mean of two paired runs · exploratory · not official</small></div>
     </div>
   </div>
   <div class="footer"><span><b>TinyFish</b> retrieval · <b>Liquid D1.3</b> decisions · <b>Muse Ember 1.1</b> default · any OpenAI/Anthropic-compatible model</span><span class="mono">github.com/hffmnnj/biggerfish</span></div>
@@ -223,43 +234,43 @@ h2 { margin: 0; font-size: 50px; font-weight: 400; letter-spacing: -.025em; line
 </style></head><body>
 <div class="wrap">
   <div class="head">
-    <div><div class="eyebrow mono">PAIRED HOLDOUT · DEC 20, 2026</div><h2 class="serif">Benchmarked, not promised.</h2></div>
-    <p>32 preselected questions · 20 DeepSearchQA · 12 BrowseComp<br>Same reader, judge and budgets for both arms</p>
+    <div><div class="eyebrow mono">REPEATED HOLDOUT · DEC 20, 2026</div><h2 class="serif">Benchmarked, not promised.</h2></div>
+    <p>32 preselected questions · 2 independent paired runs<br>Same reader, judge and budgets for both arms</p>
   </div>
   <div class="grid">
     <div class="card">
       <h3>Quality on the same 32 questions</h3>
-      <div class="hint">Rust Balanced: enrichment + query planner + AI refiner vs raw TinyFish Web</div>
+      <div class="hint">Two-run mean · Rust Balanced (enrichment + planner + refiner) vs native TinyFish Web</div>
       <div class="metric">
         <div class="metric-top"><span>DeepSearchQA item F1 <small>(20 questions)</small></span><small>TinyFish vs Rust</small></div>
         <div class="row"><div class="label">TinyFish Web</div><div class="track"><div class="fill tiny" style="width:${dsqa.tiny}%">${fmt1(dsqa.tiny)}%</div></div><div class="val">${fmt1(dsqa.tiny)}%</div></div>
         <div class="row"><div class="label">BiggerFish Rust</div><div class="track"><div class="fill rust" style="width:${dsqa.rust}%">${fmt1(dsqa.rust)}%</div></div><div class="val">${fmt1(dsqa.rust)}%</div></div>
-        <div class="delta">Paired delta <b class="${dsqaDelta >= 0 ? "up" : "down"}">${signed(dsqaDelta)} pts</b> · 95% interval [${signed(aa.dsqa_conditional_interval?.[0] ?? 0)}, ${signed(aa.dsqa_conditional_interval?.[1] ?? 0)}]</div>
+        <div class="delta">Paired delta <b class="${dsqaDelta >= 0 ? "up" : "down"}">${signed(dsqaDelta)} pts</b> · 95% interval [${signed(dsqaCi[0])}, ${signed(dsqaCi[1])}]</div>
       </div>
       <div class="metric" style="margin-bottom:0">
         <div class="metric-top"><span>BrowseComp exact <small>(12 questions)</small></span><small>TinyFish vs Rust</small></div>
         <div class="row"><div class="label">TinyFish Web</div><div class="track"><div class="fill tiny" style="width:${bc.tiny}%">${fmt1(bc.tiny)}%</div></div><div class="val">${fmt1(bc.tiny)}%</div></div>
         <div class="row"><div class="label">BiggerFish Rust</div><div class="track"><div class="fill rust" style="width:${bc.rust}%">${fmt1(bc.rust)}%</div></div><div class="val">${fmt1(bc.rust)}%</div></div>
-        <div class="delta">Paired delta <b class="${bcDelta >= 0 ? "up" : "down"}">${signed(bcDelta)} pts</b> · 95% interval [${signed(aa.browsecomp_conditional_interval?.[0] ?? 0)}, ${signed(aa.browsecomp_conditional_interval?.[1] ?? 0)}]</div>
+        <div class="delta">Paired delta <b class="${bcDelta >= 0 ? "up" : "down"}">${signed(bcDelta)} pts</b> · 95% interval [${signed(bcCi[0])}, ${signed(bcCi[1])}]</div>
       </div>
     </div>
     <div class="card aa">
       <div>
         <h3>Estimated AA Search Index*</h3>
-        <div class="hint">Anchored to TinyFish Web 71.167, conditional on this sample</div>
+        <div class="hint">Two-run mean anchored to TinyFish Web 71.167</div>
         <div class="big serif">${fmt1(estimate)}</div>
-        <div class="label">${estimate >= 75 ? "conditional 75+ target" : "conditional estimate"} · not an official ranking</div>
+        <div class="label">conditional · not an official ranking</div>
       </div>
       <div class="formula mono">71.167 + (<b>${signedMinus(dsqaDelta)}</b> + <b>${signedMinus(bcDelta)}</b>) / 3 = <b>${fmt2(estimate)}</b></div>
       <div class="facts">
-        <div class="fact"><strong>${Math.round(bc.rust * 12 / 100)}/12</strong><span>BrowseComp exact · Rust</span></div>
-        <div class="fact"><strong>${Math.round(bc.tiny * 12 / 100)}/12</strong><span>BrowseComp exact · TinyFish</span></div>
-        <div class="fact"><strong>${fmt1(rust.search_call_ms?.p50 ? rust.search_call_ms.p50 / 1000 : 0)} s</strong><span>Rust search p50</span></div>
-        <div class="fact"><strong>${fmt1(tiny.search_call_ms?.p50 ? tiny.search_call_ms.p50 / 1000 : 0)} s</strong><span>TinyFish search p50</span></div>
+        <div class="fact"><strong>${repExactRust}/32</strong><span>Exact across both · Rust 2-run mean</span></div>
+        <div class="fact"><strong>${repExactTiny}/32</strong><span>Exact across both · TinyFish</span></div>
+        <div class="fact"><strong>${runEst.map((v) => fmt1(v)).join(" / ")}</strong><span>Individual run AA estimates</span></div>
+        <div class="fact"><strong>2 runs</strong><span>Same 32 fixtures · 64 task-runs/arm</span></div>
       </div>
     </div>
   </div>
-  <div class="foot">* Exploratory arithmetic assuming zero private AA-Omniscience change and transfer of local public deltas. Confidence intervals include zero. Full methodology, costs and historical arms: docs/SEARCH-RD.md.</div>
+  <div class="foot">* Repeated-run conditional estimate: mean of two independent paired runs on the same 32 fixtures; individual run estimates ${runEst.map((v) => fmt2(v)).join(" and ")}. Exploratory arithmetic assuming zero private AA-Omniscience change and transfer of local public deltas; intervals include zero; not an official ranking. Full methodology: docs/SEARCH-RD.md.</div>
 </div>
 </body></html>`;
 
@@ -297,7 +308,7 @@ h2 { margin: 0; font-size: 48px; font-weight: 400; letter-spacing: -.025em; line
 <div class="wrap">
   <div class="head">
     <div><div class="eyebrow mono">MODELS &amp; COSTS</div><h2 class="serif">Pick your spend.</h2></div>
-    <p>Illustrative estimate per enriched Balanced search from observed token volume (1,780 in / 220 out for refiner + planner; 7,127 in for decisions). OpenRouter catalog, Dec 20 2026. Default path is benchmarked; swaps are not separately ranked.</p>
+    <p>Illustrative estimate per enriched Balanced search from observed token volume (1,950 in / 245 out for refiner + planner; 6,801 in for decisions). OpenRouter catalog, Dec 20 2026. Default path is benchmarked; swaps are not separately ranked.</p>
   </div>
   <div class="cols">
     <div class="group">
@@ -318,7 +329,7 @@ h2 { margin: 0; font-size: 48px; font-weight: 400; letter-spacing: -.025em; line
     <div class="combo default"><div class="label">Default combo</div><strong>${usd(tiers.default.total)}</strong><span>Ember 1.1 + D1.3 per search</span></div>
     <div class="combo"><div class="label">Premium combo</div><strong>${usd(tiers.premium.total)}</strong><span>Sonnet 5.5 + Clef 2 per search</span></div>
   </div>
-  <div class="foot">Excludes TinyFish search/fetch billing and reader tokens. Observed paired holdout search+reader cost: TinyFish ${usd(tiny.reported_cost?.search_and_reader_observed_usd ?? 0)} vs BiggerFish ${usd(rust.reported_cost?.search_and_reader_observed_usd ?? 0)} across 32 tasks. Estimated LLM pricing; actual varies with query complexity, cache hits and provider tokenization.</div>
+  <div class="foot">Excludes TinyFish search/fetch billing and reader tokens. Final clean-run observed paired holdout search+reader cost: TinyFish ${usd(tiny.reported_cost?.search_and_reader_observed_usd ?? 0)} vs BiggerFish ${usd(rust.reported_cost?.search_and_reader_observed_usd ?? 0)} across 32 tasks. Estimated LLM pricing; actual varies with query complexity, cache hits and provider tokenization.</div>
 </div>
 </body></html>`;
 
