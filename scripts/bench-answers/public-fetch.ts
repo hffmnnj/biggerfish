@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 
 // Deliberately IPv4-only: resolve and pin a public address; never delegate DNS to
-// a second client or follow redirects without re-screening each hop.
+// a second client. Redirects are followed only after re-screening every hop.
 export function publicIPv4(ip: string): boolean {
   if (isIP(ip) !== 4) return false;
   const parts = ip.split(".").map(Number);

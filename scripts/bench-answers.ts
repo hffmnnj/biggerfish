@@ -194,7 +194,7 @@ async function main() {
     help: { type: "boolean", short: "h" },
   } });
   if (values.help) {
-    console.log(`bun scripts/bench-answers.ts --fixtures FILE [--candidate URL] [--current URL] [--arms tinyfish,biggerfish,candidate,exa,firecrawl,openai-native] [--limit 1..100] [--concurrency 1..4] [--firecrawl-interval-ms 7500..600000] [--exa-key-file FILE] [--firecrawl-key-file FILE] [--openrouter-key-file FILE] > run.jsonl\nOnly selected arms need their keys; native is a separate reader+search bundle. Firecrawl is serialized and starts are paced at least 7.5s apart; 429s are not retried. Keys can instead be supplied as EXA_API_KEY, FIRECRAWL_API_KEY, OPENROUTER_API_KEY. Fetch uses a common public-only direct GET with pinned DNS and no redirects, not BiggerFish /v1/fetch.`);
+    console.log(`bun scripts/bench-answers.ts --fixtures FILE [--candidate URL] [--current URL] [--arms tinyfish,biggerfish,candidate,exa,firecrawl,openai-native] [--limit 1..100] [--concurrency 1..4] [--firecrawl-interval-ms 7500..600000] [--exa-key-file FILE] [--firecrawl-key-file FILE] [--openrouter-key-file FILE] > run.jsonl\nOnly selected arms need their keys; native is a separate reader+search bundle. Firecrawl is serialized and starts are paced at least 7.5s apart; 429s are not retried. Keys can instead be supplied as EXA_API_KEY, FIRECRAWL_API_KEY, OPENROUTER_API_KEY. Fetch uses a common public-only direct GET with pinned DNS, bounded redirects and PDF extraction, not BiggerFish /v1/fetch.`);
     console.log("--tinyfish-interval-ms 1000..600000 (default 4000) sets the shared TinyFish-backed-arm start interval. Both paced queues honor Retry-After without retrying failed requests.");
     console.log("--search-budget 1..6 (default 3) and --turn-budget 2..12 (default 6) vary the shared reader budgets for sensitivity runs. They do not constrain the native bundle.");
     return;
@@ -230,7 +230,7 @@ async function main() {
   record({ type: "run", version: 1, at: new Date().toISOString(), model: MODEL, reasoning_effort: "medium", fixture_count: fixtures.length,
     arms, budgets: { searches: maxSearch, fetches: MAX_FETCH, turns: maxTurns, concurrency, firecrawl_min_start_interval_ms: firecrawlInterval,
       tinyfish_min_start_interval_ms: tinyfishInterval, exhaustion: "tool error without execution; final reader turn has tools disabled" },
-    native_policy: "separate reader+native-search bundle; provider-managed browsing and hidden sources cannot be independently verified; credential-like citation parameters are removed before logging/grading", current: current.origin, candidate: candidate?.origin ?? null, fetch_policy: "direct pinned-public-IPv4 GET, no redirects; no BiggerFish fetch charges", cost_policy: "provider reported only; null means unknown" });
+    native_policy: "separate reader+native-search bundle; provider-managed browsing and hidden sources cannot be independently verified; credential-like citation parameters are removed before logging/grading", current: current.origin, candidate: candidate?.origin ?? null, fetch_policy: "direct pinned-public-IP GET with bounded redirects and PDF extraction; no BiggerFish fetch charges", cost_policy: "provider reported only; null means unknown" });
 
   const tinyfishRequest = paceSearch(tinyfishInterval);
   const firecrawlRequest = paceSearch(firecrawlInterval);
