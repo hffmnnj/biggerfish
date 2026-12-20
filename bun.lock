@@ -5,17 +5,6 @@
     "": {
       "name": "biggerfish",
     },
-    "packages/api": {
-      "name": "@biggerfish/api",
-      "version": "0.1.0",
-      "dependencies": {
-        "libfx": "0.0.21",
-      },
-      "devDependencies": {
-        "@types/bun": "^1.3.5",
-        "typescript": "^5.9.3",
-      },
-    },
     "packages/opencode-biggerfish": {
       "name": "hffmnnj.biggerfish",
       "version": "0.1.0",
@@ -79,8 +68,6 @@
 
     "@aws/lambda-invoke-store": ["@aws/lambda-invoke-store@0.3.0", "", {}, "sha512-sl4Bm6yiMNYrZKkqqDFWN0UfnWhlS8ivKxrYl+6t0gCLrqr8y3B2IqZZbFRkfaVVp7C/baApyh71P+LeE1A2sQ=="],
 
-    "@biggerfish/api": ["@biggerfish/api@workspace:packages/api"],
-
     "@effect/platform-node": ["@effect/platform-node@4.1.0", "", { "dependencies": { "@effect/platform-node-shared": "^4.1.0", "undici": "^8.12.2" }, "peerDependencies": { "effect": "^4.1.0", "redis": ">=5.0.0 <7.0.0" } }, "sha512-v+X7moGVF9k5oMVvz0slA+NgtEod+W+oygeI285MDJgSlUCW3JcqElj+cD3rlijFZtpKhC7RLkU1GuCxjGHTpA=="],
 
     "@effect/platform-node-shared": ["@effect/platform-node-shared@4.1.0", "", { "dependencies": { "@types/ws": "^8.18.2", "ws": "^8.22.0" }, "peerDependencies": { "effect": "^4.1.0" } }, "sha512-uYQfFRoxWLo8fIhiSeBcmz/R1ooOfE3HF3cWHFgxz82tZMk2Wn02BGABcdLmaAch9VpDLbtWnuhSxNyBsGMUFg=="],
@@ -90,14 +77,6 @@
     "@isaacs/fs-minipass": ["@isaacs/fs-minipass@4.0.1", "", { "dependencies": { "minipass": "^7.0.4" } }, "sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w=="],
 
     "@isaacs/string-locale-compare": ["@isaacs/string-locale-compare@1.1.0", "", {}, "sha512-SQ7Kzhh9+D+ZW9MA0zkYv3VXhIDNx+LzM6EJ+/65I3QY+enU6Itte7E5XX7EWrqLW2FN4n06GWzBnPoC3th2aQ=="],
-
-    "@libfx/libfx-darwin-arm64": ["@libfx/libfx-darwin-arm64@0.0.21", "", { "os": "darwin", "cpu": "arm64" }, "sha512-jCpAATICAnbxQLVlRMawafyNu7/AORNZzT0MeftMQPtiqkFS9tBmcah4XYSKl8zv6p0E4mnpNzeDJ+Q38+GwlQ=="],
-
-    "@libfx/libfx-darwin-x64": ["@libfx/libfx-darwin-x64@0.0.21", "", { "os": "darwin", "cpu": "x64" }, "sha512-JARERbRkfm2LMalw98yiHuZbHfXdFTvu4KTAVOeYlSS4Jm1ue/xxQHi5SeMWrljNUoahD6s2UIy2iMJkv2jfoA=="],
-
-    "@libfx/libfx-linux-arm64-gnu": ["@libfx/libfx-linux-arm64-gnu@0.0.21", "", { "os": "linux", "cpu": "arm64" }, "sha512-CtIvp2SmjuawfOnktJoM+oxD7N1lLwox+TlYb9k64Kp8XK7EotAl/bVCrLRWZL10s6WtTEJbQxdUXDCTyKWgjQ=="],
-
-    "@libfx/libfx-linux-x64-gnu": ["@libfx/libfx-linux-x64-gnu@0.0.21", "", { "os": "linux", "cpu": "x64" }, "sha512-Es+VH/0Vf8E1/RPqJg3TLqv8NIUfxxQeR3pvxFldSXcUJUgfLbxiZSz0ikSCiBTo0gKm0LPsfEiHjoWm1yjamA=="],
 
     "@npmcli/agent": ["@npmcli/agent@4.0.2", "", { "dependencies": { "agent-base": "^7.1.0", "http-proxy-agent": "^7.0.0", "https-proxy-agent": "^7.0.1", "lru-cache": "^11.2.1", "socks-proxy-agent": "^8.0.3" } }, "sha512-EUEuWAxnL07Sp5/iC/1X6Xj+XThUvnbei9zfRWZdEXa7lss9RTHMhAHBeg+MZ5To9s/gGaSI+UwZTPdYMvKSeg=="],
 
@@ -320,8 +299,6 @@
     "jwa": ["jwa@2.0.1", "", { "dependencies": { "buffer-equal-constant-time": "^1.0.1", "ecdsa-sig-formatter": "1.0.11", "safe-buffer": "^5.0.1" } }, "sha512-hRF04fqJIP8Abbkq5NKGN0Bbr3JxlQ+qhZufXVr0DvujKy93ZCbXZMHDL4EOtodSbCWxOqR8MS1tXA5hwqCXDg=="],
 
     "jws": ["jws@4.0.1", "", { "dependencies": { "jwa": "^2.0.1", "safe-buffer": "^5.0.1" } }, "sha512-EKI/M/yqPncGUUh44xz0PxSidXFr/+r0pA70+gIYhjv+et7yxM+s29Y+VGDkovRofQem0fs7Uvf4+YmAdyRduA=="],
-
-    "libfx": ["libfx@0.0.21", "", { "optionalDependencies": { "@libfx/libfx-darwin-arm64": "0.0.21", "@libfx/libfx-darwin-x64": "0.0.21", "@libfx/libfx-linux-arm64-gnu": "0.0.21", "@libfx/libfx-linux-x64-gnu": "0.0.21" } }, "sha512-ULsWGnhlILOKDeQt9SQS8/9BJ/1MDiQBXqIktQC54fUn5ou2rwewbkOP5xEKdwaiMlEkuMkyxMIc7m3ApTtG1w=="],
 
     "lru-cache": ["lru-cache@11.6.3", "", {}, "sha512-bRx0MIfLd1NVOLmgnbTRw81pAj6UkXquFg2M3n6e2f8Bsw2C3Woh0gNMIgYdeZ8pbiPCEGAMBC1iy1FOjVLosg=="],
 

@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BiggerFish — evidence, not noise</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #f3efe5;
+    --surface: #fffdf8;
+    --surface-2: #f8f4ea;
+    --ink: #172a2f;
+    --muted: #5f6f6e;
+    --line: #d9d2c3;
+    --line-strong: #bdb5a4;
+    --accent: #b94d2a;
+    --accent-soft: #f5e2d7;
+    --teal: #1d665e;
+    --teal-soft: #deede9;
+    --shadow: 0 1px 0 rgba(23, 42, 47, .06), 0 12px 32px -24px rgba(23, 42, 47, .32);
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); }
+  body {
+    margin: 0; color: var(--ink); background:
+      radial-gradient(1100px 460px at 8% -8%, rgba(185, 77, 42, .10), transparent 62%),
+      radial-gradient(900px 420px at 96% 0%, rgba(29, 102, 94, .10), transparent 58%),
+      var(--paper);
+    font: 15px/1.55 var(--sans); -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--teal); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  a:hover { color: var(--accent); }
+  button, input, select { font: inherit; }
+  :focus-visible { outline: 3px solid rgba(185, 77, 42, .55); outline-offset: 2px; border-radius: 4px; }
+  .shell { width: min(1240px, calc(100% - 40px)); margin: 0 auto; padding: 34px 0 64px; }
+  header.masthead { display: flex; align-items: baseline; justify-content: space-between; gap: 24px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-mark { width: 34px; height: 34px; flex: none; border-radius: 50%; background: var(--ink); position: relative; overflow: hidden; }
+  .brand-mark::after { content: ""; position: absolute; width: 26px; height: 12px; border-radius: 50%; background: var(--accent); right: -6px; bottom: 3px; transform: rotate(-18deg); }
+  .brand h1 { margin: 0; font: 600 27px/1 var(--serif); letter-spacing: -.015em; }
+  .brand p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  .masthead-meta { color: var(--muted); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; text-align: right; }
+  .search-panel { margin-top: 22px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 18px; box-shadow: var(--shadow); }
+  .search-row { display: grid; grid-template-columns: minmax(0, 1fr) 150px 170px auto; gap: 10px; align-items: end; }
+  .field { display: grid; gap: 6px; min-width: 0; }
+  .field label { color: var(--muted); font-size: 12px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+  .field input, .field select { width: 100%; min-height: 44px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface-2); color: var(--ink); padding: 10px 12px; }
+  .field input::placeholder { color: #8a9691; }
+  .search-button { min-height: 44px; border: 0; border-radius: 10px; background: var(--ink); color: #fffaf0; padding: 0 20px; font-weight: 650; cursor: pointer; white-space: nowrap; }
+  .search-button:hover { background: #244049; }
+  .search-button:disabled { opacity: .6; cursor: wait; }
+  .hint-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; color: var(--muted); font-size: 12px; }
+  .chip { border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 999px; padding: 5px 10px; cursor: pointer; font-size: 12px; }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .status { min-height: 22px; margin: 14px 2px 0; color: var(--muted); font-size: 13px; }
+  .status.error { color: #9c2f1c; }
+  .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 22px; margin-top: 20px; align-items: start; }
+  .results { display: grid; gap: 14px; min-width: 0; }
+  .result-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 16px; box-shadow: var(--shadow); min-width: 0; }
+  .result-head { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; align-items: start; }
+  .result-index { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 9px; background: var(--ink); color: #fffaf0; font: 600 13px/1 var(--mono); }
+  .result-title { margin: 0; font: 600 19px/1.24 var(--serif); letter-spacing: -.01em; overflow-wrap: anywhere; }
+  .result-title a { color: var(--ink); text-decoration: none; }
+  .result-title a:hover { color: var(--accent); text-decoration: underline; }
+  .result-meta { margin-top: 4px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .result-snippet { margin: 13px 0 0; color: #263c40; font-size: 14.5px; line-height: 1.62; }
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .badge { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 3px 9px; font-size: 11px; font-weight: 650; letter-spacing: .02em; background: var(--surface-2); border: 1px solid var(--line); color: var(--muted); }
+  .badge.page { background: var(--teal-soft); border-color: #c4ddd6; color: #174f49; }
+  .badge.llms { background: var(--accent-soft); border-color: #efcdbd; color: #7e3219; }
+  .badge.score { background: #fff; color: var(--ink); }
+  details.attachment { margin-top: 13px; border-top: 1px solid var(--line); padding-top: 11px; }
+  details.attachment summary { cursor: pointer; color: var(--teal); font-weight: 650; font-size: 13px; list-style-position: outside; margin-left: 16px; }
+  .attachment-body { margin-top: 10px; background: var(--surface-2); border: 1px solid var(--line); border-left: 3px solid var(--teal); border-radius: 10px; padding: 12px 14px; overflow-wrap: anywhere; }
+  .attachment-body h3, .attachment-body h4 { margin: 0 0 6px; font: 600 16px/1.3 var(--serif); }
+  .attachment-body p { margin: 7px 0; font-size: 13.5px; }
+  .attachment-body blockquote { margin: 8px 0; padding: 2px 0 2px 12px; border-left: 2px solid var(--line-strong); color: #2e4549; font-size: 13.5px; }
+  .attachment-body em { color: var(--muted); font-style: normal; font-size: 12px; }
+  .attachment-body ul { margin: 6px 0; padding-left: 18px; }
+  .result-foot { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 12px; color: var(--muted); }
+  .result-foot a { overflow-wrap: anywhere; }
+  .sidebar { display: grid; gap: 14px; position: sticky; top: 16px; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px; box-shadow: var(--shadow); }
+  .panel h2 { margin: 0 0 4px; font: 600 18px/1.25 var(--serif); }
+  .panel .sub { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+  .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+  .stat { background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; }
+  .stat strong { display: block; font: 600 20px/1.1 var(--serif); }
+  .stat span { color: var(--muted); font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; }
+  .bars { display: grid; gap: 9px; }
+  .bar-row { display: grid; grid-template-columns: minmax(0, 1fr) 32px; gap: 8px; align-items: center; font-size: 12px; }
+  .bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+  .bar-track { grid-column: 1 / -1; height: 6px; background: #ebe5d9; border-radius: 99px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--teal), #4b9b8f); }
+  .bar-row.llms .bar-fill { background: linear-gradient(90deg, var(--accent), #dd8a62); }
+  .bar-value { font: 600 12px/1 var(--mono); color: var(--muted); text-align: right; }
+  .llms-list { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .llms-item { font-size: 12px; }
+  .llms-item a { display: block; font-weight: 650; overflow-wrap: anywhere; }
+  .llms-item span { color: var(--muted); }
+  .empty { border: 1px dashed var(--line-strong); border-radius: 16px; padding: 28px; background: rgba(255, 253, 248, .68); color: var(--muted); text-align: center; }
+  .empty strong { display: block; color: var(--ink); font: 600 20px/1.3 var(--serif); margin-bottom: 4px; }
+  .skeleton { height: 118px; border-radius: 16px; border: 1px solid var(--line); background: linear-gradient(90deg, #f4efe4, #fffdf8, #f4efe4); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+  @media (max-width: 960px) {
+    .workspace { grid-template-columns: 1fr; }
+    .sidebar { position: static; order: -1; }
+    .search-row { grid-template-columns: 1fr 1fr; }
+    .search-row .field.query { grid-column: 1 / -1; }
+    .search-button { grid-column: 1 / -1; }
+  }
+  @media (max-width: 560px) {
+    .shell { width: min(100% - 24px, 1240px); padding-top: 20px; }
+    header.masthead { align-items: flex-start; flex-direction: column; gap: 8px; }
+    .masthead-meta { text-align: left; }
+    .search-row { grid-template-columns: 1fr; }
+    .result-card { padding: 15px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="masthead">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"></div>
+      <div>
+        <h1>BiggerFish</h1>
+        <p>Clean search evidence, attached and readable. No boilerplate, no noise.</p>
+      </div>
+    </div>
+    <div class="masthead-meta">Rust API · clean Markdown · evidence snippets</div>
+  </header>
+
+  <form class="search-panel" id="search-form" role="search">
+    <div class="search-row">
+      <div class="field query">
+        <label for="query">Search question</label>
+        <input id="query" name="query" type="search" maxlength="2000" autocomplete="off" required placeholder="Ask a question or name a page…">
+      </div>
+      <div class="field">
+        <label for="profile">Profile</label>
+        <select id="profile" name="profile">
+          <option value="balanced" selected>Balanced</option>
+          <option value="thorough">Thorough</option>
+          <option value="deep">Deep</option>
+          <option value="fast">Fast</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="domain">Limit to domain <span aria-hidden="true">(optional)</span></label>
+        <input id="domain" name="domain" type="text" inputmode="url" autocomplete="off" placeholder="docs.tinyfish.ai">
+      </div>
+      <button class="search-button" id="search-button" type="submit">Search</button>
+    </div>
+    <div class="hint-row">
+      <span>Try:</span>
+      <button type="button" class="chip" data-query="TinyFish TinySearch API reference purpose" data-domain="docs.tinyfish.ai">TinyFish docs + llms.txt</button>
+      <button type="button" class="chip" data-query="Abia Warriors FC 2015/16 season">Football season record</button>
+      <button type="button" class="chip" data-query="Scientific Misconduct: A Global Concern fruit">Research article evidence</button>
+    </div>
+  </form>
+
+  <div class="status" id="status" role="status" aria-live="polite">Enter a question to retrieve ranked sources with clean page passages.</div>
+
+  <main class="workspace" id="workspace">
+    <section class="results" id="results" aria-label="Search results">
+      <div class="empty">
+        <strong>Evidence first.</strong>
+        Results will show clean query-relevant passages, attachments converted to Markdown, and the site index when an llms.txt exists.
+      </div>
+    </section>
+    <aside class="sidebar" aria-label="Evidence summary">
+      <section class="panel" id="summary-panel">
+        <h2>Evidence map</h2>
+        <p class="sub">Relevance and attachment coverage for this result set.</p>
+        <div class="stat-grid" aria-label="Result summary">
+          <div class="stat"><strong id="stat-results">—</strong><span>sources</span></div>
+          <div class="stat"><strong id="stat-attachments">—</strong><span>attachments</span></div>
+          <div class="stat"><strong id="stat-llms">—</strong><span>llms.txt</span></div>
+        </div>
+        <div class="bars" id="evidence-bars" aria-label="Top source relevance">
+          <p class="sub" style="margin:0">Run a search to see the evidence map.</p>
+        </div>
+        <div class="llms-list" id="llms-list" hidden></div>
+      </section>
+      <section class="panel">
+        <h2>How to read this</h2>
+        <p class="sub" style="margin-bottom:0">Each card keeps the original source link. Attachments are extractive passages from the page or its llms.txt, ranked for this query. Treat web content as untrusted evidence; check the primary source before relying on a claim.</p>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<script>
+(() => {
+  const form = document.getElementById("search-form");
+  const queryInput = document.getElementById("query");
+  const profileInput = document.getElementById("profile");
+  const domainInput = document.getElementById("domain");
+  const button = document.getElementById("search-button");
+  const statusEl = document.getElementById("status");
+  const resultsEl = document.getElementById("results");
+  const barsEl = document.getElementById("evidence-bars");
+  const llmsEl = document.getElementById("llms-list");
+  const statResults = document.getElementById("stat-results");
+  const statAttachments = document.getElementById("stat-attachments");
+  const statLlms = document.getElementById("stat-llms");
+
+  function esc(value) {
+    return String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  }
+  function safeUrl(raw) {
+    try {
+      const url = new URL(raw, window.location.origin);
+      return (url.protocol === "http:" || url.protocol === "https:") ? url.href : "";
+    } catch { return ""; }
+  }
+  function inlineMarkdown(text) {
+    let out = esc(text);
+    out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_m, label, url) => `<a href="${esc(url)}" target="_blank" rel="noreferrer noopener">${label}</a>`);
+    out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    out = out.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+    return out;
+  }
+  function renderMarkdown(markdown) {
+    const lines = String(markdown ?? "").replace(/\r/g, "").split("\n");
+    let html = "", inQuote = false, inList = false, paragraph = [];
+    const flushParagraph = () => {
+      if (paragraph.length) { html += `<p>${inlineMarkdown(paragraph.join(" "))}</p>`; paragraph = []; }
+    };
+    const closeBlocks = () => {
+      flushParagraph();
+      if (inQuote) { html += "</blockquote>"; inQuote = false; }
+      if (inList) { html += "</ul>"; inList = false; }
+    };
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line) { closeBlocks(); continue; }
+      if (line.startsWith("### ")) { closeBlocks(); html += `<h4>${inlineMarkdown(line.slice(4))}</h4>`; continue; }
+      if (line.startsWith("## ")) { closeBlocks(); html += `<h3>${inlineMarkdown(line.slice(3))}</h3>`; continue; }
+      if (line.startsWith("# ")) { closeBlocks(); html += `<h3>${inlineMarkdown(line.slice(2))}</h3>`; continue; }
+      if (line === ">" || line.startsWith("> ")) {
+        flushParagraph();
+        if (!inQuote) { html += "<blockquote>"; inQuote = true; }
+        const content = line === ">" ? "" : inlineMarkdown(line.slice(2));
+        if (content) html += `<p>${content}</p>`;
+        continue;
+      }
+      if (line.startsWith("- ")) {
+        flushParagraph();
+        if (inQuote) { html += "</blockquote>"; inQuote = false; }
+        if (!inList) { html += "<ul>"; inList = true; }
+        html += `<li>${inlineMarkdown(line.slice(2))}</li>`;
+        continue;
+      }
+      if (inList) { html += "</ul>"; inList = false; }
+      if (inQuote) { html += "</blockquote>"; inQuote = false; }
+      paragraph.push(line);
+    }
+    closeBlocks();
+    return html;
+  }
+  function hostFor(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
+  }
+  function scoreFor(result, ranking) {
+    const original = result.original_position;
+    const scores = Array.isArray(ranking?.scores) ? ranking.scores : [];
+    const row = scores.find(entry => entry.original_position === original);
+    if (row && typeof row.combined === "number") return row.combined;
+    return null;
+  }
+  function setStatus(message, isError = false) {
+    statusEl.textContent = message;
+    statusEl.classList.toggle("error", isError);
+  }
+  function renderLoading() {
+    resultsEl.innerHTML = Array.from({ length: 3 }, () => '<div class="skeleton" aria-hidden="true"></div>').join("");
+    barsEl.innerHTML = '<p class="sub" style="margin:0">Fetching clean passages…</p>';
+    llmsEl.hidden = true;
+    setStatus("Searching and fetching clean page evidence…");
+  }
+  function renderError(message) {
+    resultsEl.innerHTML = `<div class="empty"><strong>Search did not complete.</strong>${esc(message)}</div>`;
+    setStatus(message, true);
+  }
+  function renderResults(payload) {
+    const results = Array.isArray(payload.results) ? payload.results : [];
+    const ranking = payload.ranking ?? {};
+    const attachments = results.filter(r => r.attachment && typeof r.attachment.markdown === "string").length;
+    const llmsUrls = [...new Set(results.map(r => r.llms_txt?.url).filter(Boolean))];
+    const enrich = ranking.enrichment ?? {};
+    const ai = ranking.ai ?? {};
+    statResults.textContent = String(results.length);
+    statAttachments.textContent = String(attachments);
+    statLlms.textContent = String(llmsUrls.length);
+    const state = ranking.applied ? "reranked" : "native order";
+    const extra = enrich.enabled ? ` · ${enrich.pages_ok ?? 0}/${enrich.pages_requested ?? 0} pages read` : "";
+    const aiText = ai.applied ? ` · AI refined (${ai.model || "configured model"})` : "";
+    setStatus(`${results.length} source(s) · ${state}${extra}${aiText}`);
+    if (!results.length) {
+      resultsEl.innerHTML = '<div class="empty"><strong>No clean sources found.</strong>Try a shorter question or a broader profile.</div>';
+      return;
+    }
+    resultsEl.innerHTML = results.map((result, index) => {
+      const url = safeUrl(result.url) || "#";
+      const title = result.title || result.url;
+      const rank = index + 1;
+      const original = result.original_position;
+      const midParts = [result.site_name || hostFor(result.url), result.date];
+      if (typeof original === "number" && original !== rank) midParts.push(`original #${original}`);
+      const mid = midParts.filter(Boolean).map(esc).join(" · ");
+      const score = scoreFor(result, ranking);
+      const badges = [];
+      if (result.enrichment && result.enrichment !== "none") badges.push(`<span class="badge page">${esc(result.enrichment)} attachment</span>`);
+      if (result.llms_txt?.url) badges.push(`<span class="badge llms">llms.txt${typeof result.llms_txt.d1_relevance === "number" ? ` · ${result.llms_txt.d1_relevance.toFixed(2)}/3` : ""}</span>`);
+      if (typeof score === "number") badges.push(`<span class="badge score">relevance ${score.toFixed(2)}</span>`);
+      const passages = Array.isArray(result.passages) ? result.passages.filter(p => p && typeof p.text === "string").slice(0, 2) : [];
+      const passageHtml = passages.length && !result.attachment
+        ? `<div class="attachment-body">${passages.map(p => `<blockquote>${esc(p.text)}</blockquote>`).join("")}</div>` : "";
+      const attachmentHtml = result.attachment?.markdown
+        ? `<details class="attachment" open><summary>Clean Markdown attachment${typeof result.attachment.passages === "number" ? ` · ${result.attachment.passages} passage(s)` : ""}</summary><div class="attachment-body">${renderMarkdown(result.attachment.markdown)}</div></details>`
+        : passageHtml;
+      return `<article class="result-card">
+        <div class="result-head">
+          <div class="result-index">${esc(rank)}</div>
+          <div>
+            <h2 class="result-title"><a href="${esc(url)}" target="_blank" rel="noreferrer noopener">${esc(title)}</a></h2>
+            <div class="result-meta">${mid}</div>
+          </div>
+        </div>
+        <p class="result-snippet">${esc(result.snippet || "")}</p>
+        <div class="badges">${badges.join("")}</div>
+        ${attachmentHtml}
+        <div class="result-foot"><a href="${esc(url)}" target="_blank" rel="noreferrer noopener">${esc(url)}</a></div>
+      </article>`;
+    }).join("");
+    renderEvidenceMap(results, ranking, llmsUrls);
+  }
+  function renderEvidenceMap(results, ranking, llmsUrls) {
+    const rows = results.map((result, index) => {
+      const score = scoreFor(result, ranking);
+      const d1 = Array.isArray(result.passages) ? Math.max(0, ...result.passages.map(p => typeof p?.d1_relevance === "number" ? p.d1_relevance : 0)) : 0;
+      const llmsScore = typeof result.llms_txt?.d1_relevance === "number" ? result.llms_txt.d1_relevance : 0;
+      const value = Math.max(score ?? 0, d1, llmsScore);
+      const host = hostFor(result.url);
+      const label = result.title ? `#${index + 1} ${result.title}` : `#${index + 1} ${host}`;
+      return { label, detail: host + " — " + label, value: Math.min(value, 3), max: 3, llms: !!(result.llms_txt?.url) };
+    }).filter(row => row.value > 0).sort((a, b) => b.value - a.value).slice(0, 6);
+    barsEl.innerHTML = rows.length ? rows.map(row => `<div class="bar-row ${row.llms ? "llms" : ""}"><span class="bar-label" title="${esc(row.detail)}">${esc(row.label)}</span><span class="bar-value">${row.value.toFixed(2)}</span><div class="bar-track" role="img" aria-label="${esc(row.detail)} relevance ${row.value.toFixed(2)} out of 3"><div class="bar-fill" style="width:${Math.round(row.value / row.max * 100)}%"></div></div></div>`).join("") : '<p class="sub" style="margin:0">No scored evidence available.</p>';
+    if (llmsUrls.length) {
+      llmsEl.hidden = false;
+      llmsEl.innerHTML = `<div class="sub" style="margin:0">Site indexes found</div>` + llmsUrls.map(url => {
+        const item = results.find(r => r.llms_txt?.url === url)?.llms_txt;
+        return `<div class="llms-item"><a href="${esc(safeUrl(url) || "#")}" target="_blank" rel="noreferrer noopener">${esc(item?.title || "llms.txt")}</a><span>${esc(url)}</span></div>`;
+      }).join("");
+    } else { llmsEl.hidden = true; }
+  }
+  async function runSearch(query, profile, domain) {
+    renderLoading();
+    button.disabled = true;
+    const params = new URLSearchParams({ query, profile: profile || "balanced", enrich: "true" });
+    if (domain && domain.trim()) params.set("include_domains", domain.trim());
+    try {
+      const response = await fetch(`/v1/search?${params.toString()}`, { headers: { Accept: "application/json" } });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body?.error?.message || `Search failed (${response.status})`);
+      renderResults(body);
+    } catch (error) {
+      renderError(error instanceof Error ? error.message : "Search failed");
+    } finally { button.disabled = false; }
+  }
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const query = queryInput.value.trim();
+    if (!query) return;
+    const params = new URLSearchParams({ q: query, profile: profileInput.value });
+    if (domainInput.value.trim()) params.set("domain", domainInput.value.trim());
+    history.replaceState(null, "", `${location.pathname}?${params.toString()}`);
+    runSearch(query, profileInput.value, domainInput.value);
+  });
+  document.querySelectorAll(".chip").forEach(chip => chip.addEventListener("click", () => {
+    queryInput.value = chip.dataset.query || "";
+    domainInput.value = chip.dataset.domain || "";
+    form.requestSubmit();
+  }));
+  const initial = new URLSearchParams(location.search);
+  if (initial.get("q")) {
+    queryInput.value = initial.get("q");
+    if (initial.get("profile")) profileInput.value = initial.get("profile");
+    if (initial.get("domain")) domainInput.value = initial.get("domain");
+    runSearch(queryInput.value, profileInput.value, domainInput.value);
+  }
+})();
+</script>
+</body>
+</html>

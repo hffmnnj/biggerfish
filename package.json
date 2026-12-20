@@ -1,16 +1,20 @@
 {
   "name": "biggerfish",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/opencode-biggerfish"
   ],
   "scripts": {
-    "test": "bun test packages/api/test packages/opencode-biggerfish/test",
-    "test:api": "bun test packages/api/test",
+    "test": "bun test packages/opencode-biggerfish/test scripts/bench-answers && cargo test --manifest-path packages/api-rs/Cargo.toml",
     "test:plugin": "bun test packages/opencode-biggerfish/test",
-    "typecheck": "bun run --cwd packages/api typecheck && bun run --cwd packages/opencode-biggerfish typecheck",
-    "demo": "bun scripts/demo.ts"
+    "test:harness": "bun test scripts/bench-answers",
+    "test:rust": "cargo test --manifest-path packages/api-rs/Cargo.toml",
+    "typecheck": "bun run --cwd packages/opencode-biggerfish typecheck",
+    "build": "cargo build --release --manifest-path packages/api-rs/Cargo.toml",
+    "start": "./packages/api-rs/target/release/biggerfish-api",
+    "demo": "bun scripts/demo.ts",
+    "screenshots": "bash scripts/capture-ui.sh"
   }
 }

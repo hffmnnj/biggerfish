@@ -1,0 +1,317 @@
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::time::Duration;
+use serde_json::Value;
+use crate::extract::{chunk_markdown, clean_markdown, html_to_markdown, normalize_ws, parse_llms_txt, select_passages, ExtractedPage, LlmsDoc};
+use crate::tinyfish::{tinyfetch_markdown, FetchResponse};
+
+#[derive(Debug, Clone)]
+pub struct FetchedRaw {
+    pub input_url: String,
+    pub final_url: Option<String>,
+    pub title: Option<String>,
+    pub site_name: Option<String>,
+    pub author: Option<String>,
+    pub published_date: Option<String>,
+    pub description: Option<String>,
+    pub text: String,
+    pub error: Option<String>,
+}
+
+pub fn parse_tinyfetch_response(response: &FetchResponse) -> (Vec<FetchedRaw>, Vec<(String, String)>) {
+    let mut pages = Vec::new();
+    for item in &response.results {
+        let Some(obj) = item.as_object() else { continue; };
+        let input_url = obj.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let final_url = obj.get("final_url").and_then(|v| v.as_str()).map(str::to_string);
+        let text = obj.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let field = |key: &str| obj.get(key).and_then(|v| v.as_str()).map(str::to_string).filter(|s| !s.trim().is_empty());
+        pages.push(FetchedRaw {
+            input_url,
+            final_url,
+            title: field("title"),
+            site_name: field("site_name"),
+            author: field("author"),
+            published_date: field("published_date"),
+            description: field("description"),
+            text,
+            error: obj.get("error").and_then(|v| v.as_str()).map(str::to_string),
+        });
+    }
+    let errors = response.errors.iter().filter_map(|item| {
+        let obj = item.as_object()?;
+        let url = obj.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let error = obj.get("error").and_then(|v| v.as_str()).unwrap_or("fetch_error").to_string();
+        Some((url, error))
+    }).collect();
+    (pages, errors)
+}
+
+pub fn extracted_from_tinyfetch(raw: &FetchedRaw, query: &str, purpose: &str, max_chars: usize) -> Option<ExtractedPage> {
+    if raw.text.trim().is_empty() { return None; }
+    let cleaned = clean_markdown(&raw.text, true);
+    if cleaned.is_empty() { return None; }
+    let title = raw.title.clone().filter(|s| !s.trim().is_empty())
+        .or_else(|| cleaned.lines().find_map(|line| line.strip_prefix("# ").map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)))
+        .unwrap_or_default();
+    let mut chunks = chunk_markdown(&cleaned, 620);
+    if chunks.is_empty() { return None; }
+    let passages = select_passages(&mut chunks, query, purpose, 4, "page", Some(&raw.input_url));
+    Some(ExtractedPage {
+        url: raw.input_url.clone(),
+        final_url: raw.final_url.clone(),
+        title,
+        site_name: raw.site_name.clone(),
+        author: raw.author.clone(),
+        published_date: raw.published_date.clone(),
+        description: raw.description.clone(),
+        markdown: cleaned.chars().take(max_chars).collect(),
+        chunks,
+        passages,
+        llms_txt: Vec::new(),
+        fetch_error: None,
+    })
+}
+
+fn normalize_host(raw: &str) -> String {
+    raw.trim().trim_end_matches('.').to_ascii_lowercase()
+}
+
+pub fn llms_candidates_for_url(raw_url: &str) -> Vec<String> {
+    let Ok(parsed) = url::Url::parse(raw_url) else { return Vec::new(); };
+    if parsed.scheme() != "http" && parsed.scheme() != "https" { return Vec::new(); }
+    let Some(host) = parsed.host_str() else { return Vec::new(); };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let port = parsed.port().map(|p| format!(":{p}")).unwrap_or_default();
+    let origin = format!("{}://{}{}", parsed.scheme(), host, port);
+    let mut out = Vec::new();
+    out.push(format!("{origin}/llms.txt"));
+    let path = parsed.path();
+    if path.ends_with('/') {
+        if path != "/" { out.push(format!("{origin}{path}llms.txt")); }
+    } else if let Some((dir, last)) = path.rsplit_once('/') {
+        let base = if dir == "/" { String::new() } else { dir.to_string() };
+        if !base.is_empty() { out.push(format!("{origin}{base}/llms.txt")); }
+        if !last.contains('.') && !last.is_empty() && !base.is_empty() {
+            out.push(format!("{origin}{base}/{last}/llms.txt"));
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+pub fn llms_candidates(urls: &[String], max: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for url in urls {
+        for candidate in llms_candidates_for_url(url) {
+            if !out.contains(&candidate) { out.push(candidate); }
+            if out.len() >= max { return out; }
+        }
+    }
+    out
+}
+
+fn public_ipv4(ip: Ipv4Addr) -> bool {
+    let octets = ip.octets();
+    let (a, b, c) = (octets[0], octets[1], octets[2]);
+    !(a == 0 || a == 10 || a == 127 || a >= 224 ||
+        (a == 100 && (64..=127).contains(&b)) || (a == 169 && b == 254) ||
+        (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168) ||
+        (a == 192 && b == 0 && (c == 0 || c == 2)) ||
+        (a == 192 && ((b == 31 && c == 196) || (b == 52 && c == 193) || (b == 175 && c == 48))) ||
+        (a == 192 && b == 88 && c == 99) || (a == 198 && (b == 18 || b == 19)) ||
+        (a == 198 && b == 51 && c == 100) || (a == 203 && b == 0 && c == 113))
+}
+
+pub fn public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => public_ipv4(v4),
+        IpAddr::V6(v6) => public_ipv6(v6),
+    }
+}
+
+fn public_ipv6(ip: Ipv6Addr) -> bool {
+    let segments = ip.segments();
+    if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() { return false; }
+    if (segments[0] & 0xfe00) == 0xfc00 { return false; } // unique local
+    if (segments[0] & 0xffc0) == 0xfe80 { return false; } // link local
+    if segments[0] == 0x2001 && segments[1] == 0x0db8 { return false; } // documentation
+    if let Some(v4) = ip.to_ipv4_mapped() { return public_ipv4(v4); }
+    true
+}
+
+fn validate_public_url(raw: &str) -> Result<(url::Url, String, u16), String> {
+    let Ok(parsed) = url::Url::parse(raw) else { return Err("url_denied".into()); };
+    if parsed.scheme() != "http" && parsed.scheme() != "https" { return Err("url_denied".into()); }
+    if !parsed.username().is_empty() || parsed.password().is_some() { return Err("url_denied".into()); }
+    let Some(host) = parsed.host_str() else { return Err("url_denied".into()); };
+    let host = normalize_host(host);
+    if host.is_empty() || host.parse::<IpAddr>().is_ok() { return Err("url_denied".into()); }
+    if host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") || host.ends_with(".internal") || !host.contains('.') {
+        return Err("url_denied".into());
+    }
+    let port = parsed.port().unwrap_or(if parsed.scheme() == "https" { 443 } else { 80 });
+    if port != (if parsed.scheme() == "https" { 443 } else { 80 }) { return Err("url_denied".into()); }
+    Ok((parsed, host, port))
+}
+
+async fn resolve_public(host: &str, port: u16) -> Result<SocketAddr, String> {
+    let addrs = match tokio::time::timeout(Duration::from_millis(4000), tokio::net::lookup_host((host, port))).await {
+        Ok(Ok(iter)) => iter.collect::<Vec<_>>(),
+        Ok(Err(_)) => return Err("dns_failed".into()),
+        Err(_) => return Err("dns_failed".into()),
+    };
+    if addrs.is_empty() { return Err("dns_failed".into()); }
+    if addrs.iter().any(|a| !public_ip(a.ip())) { return Err("no_public_ip".into()); }
+    let preferred = addrs.iter().find(|a| a.is_ipv4()).or_else(|| addrs.first()).copied().ok_or("dns_failed")?;
+    Ok(preferred)
+}
+
+pub struct SafeResponse {
+    pub final_url: String,
+    pub status: u16,
+    pub content_type: String,
+    pub body: Vec<u8>,
+}
+
+pub async fn safe_get(raw_url: &str, timeout_ms: u64, max_bytes: usize) -> Result<SafeResponse, String> {
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
+    let mut current = raw_url.to_string();
+    for _hop in 0..5 {
+        let (parsed, host, port) = validate_public_url(&current)?;
+        let addr = resolve_public(&host, port).await?;
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() { return Err("timeout".into()); }
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(remaining)
+            .resolve(&host, addr)
+            .user_agent("BiggerFish/0.4 (page-forge; +https://github.com/hffmnnj/biggerfish)")
+            .build().map_err(|_| "network_error".to_string())?;
+        let response = client.get(parsed).header("Accept", "text/html, application/xhtml+xml, text/plain, text/markdown, application/pdf;q=0.9, */*;q=0.1")
+            .send().await.map_err(|e| if e.is_timeout() { "timeout".to_string() } else { "network_error".to_string() })?;
+        let status = response.status();
+        if status.is_redirection() {
+            let Some(location) = response.headers().get("location").and_then(|v| v.to_str().ok()) else { return Err("redirect_denied".into()); };
+            let base = url::Url::parse(&current).map_err(|_| "url_denied".to_string())?;
+            let next = base.join(location).map_err(|_| "url_denied".to_string())?;
+            current = next.to_string();
+            continue;
+        }
+        if !status.is_success() { return Err(format!("http_{}", status.as_u16())); }
+        let content_type = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        let mut body = Vec::new();
+        let mut stream = response.bytes_stream();
+        use futures_util::StreamExt;
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|e| if e.is_timeout() { "timeout".to_string() } else { "response_error".to_string() })?;
+            if body.len() + chunk.len() > max_bytes {
+                let take = max_bytes.saturating_sub(body.len());
+                body.extend_from_slice(&chunk[..take]);
+                break;
+            }
+            body.extend_from_slice(&chunk);
+        }
+        return Ok(SafeResponse { final_url: current, status: status.as_u16(), content_type, body });
+    }
+    Err("redirect_denied".into())
+}
+
+async fn pdf_to_text(bytes: &[u8]) -> Result<String, String> {
+    let unique = format!("biggerfish-{}-{}.pdf", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    let path = std::env::temp_dir().join(unique);
+    tokio::fs::write(&path, bytes).await.map_err(|_| "pdf_write_failed".to_string())?;
+    let output = tokio::time::timeout(Duration::from_millis(8000), tokio::process::Command::new("pdftotext").arg("-q").arg(&path).arg("-").output()).await;
+    let _ = tokio::fs::remove_file(&path).await;
+    match output {
+        Ok(Ok(result)) if result.status.success() => {
+            let text = String::from_utf8_lossy(&result.stdout).to_string();
+            if text.trim().is_empty() { Err("pdf_empty".into()) } else { Ok(text) }
+        }
+        Ok(Ok(_)) => Err("pdf_extract_failed".into()),
+        Ok(Err(_)) => Err("pdf_extractor_missing".into()),
+        Err(_) => Err("pdf_timeout".into()),
+    }
+}
+
+pub async fn fetch_native_page(url: &str, query: &str, purpose: &str, max_chars: usize, timeout_ms: u64) -> Result<ExtractedPage, String> {
+    let is_pdf_url = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase().ends_with(".pdf");
+    let response = safe_get(url, timeout_ms, if is_pdf_url { 6 * 1024 * 1024 } else { 3 * 1024 * 1024 }).await?;
+    let content_type = response.content_type.as_str();
+    let is_pdf = is_pdf_url || content_type == "application/pdf" || response.body.starts_with(b"%PDF");
+    if is_pdf {
+        let text = pdf_to_text(&response.body).await?;
+        let cleaned = clean_markdown(&text, true);
+        if cleaned.is_empty() { return Err("empty_content".into()); }
+        let title = cleaned.lines().find_map(|l| l.strip_prefix("# ").map(|s| s.trim().to_string())).unwrap_or_default();
+        let mut chunks = chunk_markdown(&cleaned, 620);
+        let passages = select_passages(&mut chunks, query, purpose, 4, "page", Some(&response.final_url));
+        return Ok(ExtractedPage {
+            url: url.to_string(),
+            final_url: Some(response.final_url),
+            title,
+            site_name: None, author: None, published_date: None, description: None,
+            markdown: cleaned.chars().take(max_chars).collect(),
+            chunks, passages, llms_txt: Vec::new(), fetch_error: None,
+        });
+    }
+    let text = String::from_utf8_lossy(&response.body).to_string();
+    let is_html = content_type == "text/html" || content_type == "application/xhtml+xml" || (content_type.is_empty() && text.trim_start().starts_with('<'));
+    let mut page = if is_html {
+        html_to_markdown(&text, Some(&response.final_url), max_chars)
+    } else {
+        let cleaned = clean_markdown(&text, true);
+        if cleaned.is_empty() { return Err("empty_content".into()); }
+        let mut chunks = chunk_markdown(&cleaned, 620);
+        let passages = select_passages(&mut chunks, query, purpose, 4, "page", Some(&response.final_url));
+        ExtractedPage {
+            url: url.to_string(),
+            final_url: Some(response.final_url.clone()),
+            title: cleaned.lines().find_map(|l| l.strip_prefix("# ").map(|s| s.trim().to_string())).unwrap_or_default(),
+            site_name: None, author: None, published_date: None, description: None,
+            markdown: cleaned.chars().take(max_chars).collect(),
+            chunks, passages, llms_txt: Vec::new(), fetch_error: None,
+        }
+    };
+    if page.markdown.trim().is_empty() || page.chunks.is_empty() { return Err("empty_content".into()); }
+    let mut chunks = std::mem::take(&mut page.chunks);
+    page.passages = select_passages(&mut chunks, query, purpose, 4, "page", Some(&response.final_url));
+    page.chunks = chunks;
+    page.url = url.to_string();
+    Ok(page)
+}
+
+pub async fn probe_llms_tinyfish(client: &reqwest::Client, urls: &[String], query: &str, purpose: &str, api_key: &str, endpoint: &str) -> (Vec<String>, Vec<LlmsDoc>) {
+    let candidates = llms_candidates(urls, 8);
+    if candidates.is_empty() { return (candidates, Vec::new()); }
+    let mut docs = Vec::new();
+    // Probe with a public-IP-pinned GET so 404 pages and HTML SPA fallbacks are not mistaken for llms.txt.
+    let probes = candidates.iter().map(|candidate| safe_get(candidate, 2600, 320 * 1024));
+    let results = futures_util::future::join_all(probes).await;
+    let mut failed_candidates: Vec<String> = Vec::new();
+    for (candidate, result) in candidates.iter().zip(results) {
+        match result {
+            Ok(response) => {
+                if response.status >= 400 { failed_candidates.push(candidate.clone()); continue; }
+                let ct = response.content_type.as_str();
+                if !(ct.starts_with("text/") || ct.is_empty()) { continue; }
+                let text = String::from_utf8_lossy(&response.body).to_string();
+                let trimmed = text.trim_start();
+                if trimmed.starts_with("<!doctype") || trimmed.starts_with("<html") || trimmed.starts_with("<?xml") { continue; }
+                if let Some(doc) = parse_llms_txt(&text, candidate, query, purpose, 12000) { docs.push(doc); }
+            }
+            Err(_) => failed_candidates.push(candidate.clone()),
+        }
+    }
+    if docs.is_empty() && !failed_candidates.is_empty() {
+        // TinyFetch can rescue hosts that reject direct requests; require real Markdown links to reject SPA fallbacks.
+        if let Ok(resp) = tinyfetch_markdown(client, &failed_candidates, api_key, endpoint, 3500, 5500).await {
+            let (pages, _) = parse_tinyfetch_response(&resp);
+            for raw in pages {
+                if raw.text.trim().is_empty() || !raw.text.contains("](") { continue; }
+                if let Some(doc) = parse_llms_txt(&raw.text, &raw.input_url, query, purpose, 12000) { docs.push(doc); }
+            }
+        }
+    }
+    (candidates, docs)
+}
