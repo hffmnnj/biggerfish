@@ -198,6 +198,22 @@ describe("GET and POST /v1/search", () => {
     expect(logs[0]).toMatchObject({ event: "biggerfish.ranking", applied: false, reason: "decision_http_error" });
   });
 
+  test("Liquid deadline includes downloading the response body", async () => {
+    const { fetchImpl } = fakeFetch({
+      tinyfish: () => jsonResponse(searchResponse()),
+      openrouter: (_url, init) => new Response(new ReadableStream({
+        start(controller) {
+          init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason), { once: true });
+        },
+      }), { headers: { "content-type": "application/json" } }),
+    });
+    const handler = handlerWith(fetchImpl, { config: testConfig({ decisionTimeoutMs: 25 }) }).handler;
+    const response = await handler(new Request(`${base}/v1/search?query=test+query`));
+    const body = await response.json();
+    expect(body.ranking).toMatchObject({ applied: false, reason: "decision_timeout", fallback: "tinyfish_order" });
+    expect(body.results.map((result: { original_position: number }) => result.original_position)).toEqual([1, 2, 3]);
+  });
+
   test("maps TinyFish rate limits and auth failures safely", async () => {
     const limited = handlerWith(fakeFetch({
       tinyfish: () => jsonResponse({ error: { code: "RATE_LIMIT_EXCEEDED", message: "Too many searches" } }, 429, { "retry-after": "12" }),
