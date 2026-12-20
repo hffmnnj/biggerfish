@@ -58,6 +58,18 @@ We also tested a stricter cutoff for very weak first pages. Based on eight devel
 
 Observed search costs: Exa reported **$0.007/search** for 81 answer-run searches; Firecrawl reported **144 credits** for 95 searches. OpenAI's native answer requests reported **$2.377** across 32 tasks, excluding judging. TinyFish search billing was not present in our receipts. BiggerFish's observed Muse token usage implies **$0.000137** per measured current Balanced search (76 of 87) and **$0.000165** for candidate searches (72 of 86), excluding TinyFish, Liquid, and the reader.
 
+### BrowseComp budget sensitivity
+
+We repeated the **same 12 questions** on the three TinyFish-backed arms, raising the reader budget from three searches and six turns to five searches and nine turns. The cap of two shared fetches and the four-second TinyFish queue were unchanged. These are repeated questions, not new evidence from an independent set.
+
+| Arm | Three searches / six turns | Five searches / nine turns | Larger-budget wins / losses / ties versus its own first run |
+| --- | ---: | ---: | ---: |
+| TinyFish Web | 7/12 | 4/12 | 0 / 3 / 9 |
+| BiggerFish Balanced | 6/12 | 5/12 | 1 / 2 / 9 |
+| BiggerFish + follow-up | 6/12 | 6/12 | 2 / 2 / 8 |
+
+The repeat used **178 vs. 104** search calls, with no search errors or 429s. There was one candidate grading failure (invalid judge JSON), counted as zero. The candidate beat TinyFish on two questions and tied on ten in the repeat, reversing the first-run ordering because TinyFish scored lower, not because the candidate answered more. The candidate's paced median task time rose from **44.9 s to 96.3 s**, including reader, judge, and queue time. This test cannot distinguish the effect of the budget from run-to-run model or web variation. It does not justify raising the default budget or replacing the primary AA-scale estimate.
+
 ### How to read the AA-scale estimate
 
 [Artificial Analysis](https://artificialanalysis.ai/methodology/search-api) weights DeepSearchQA F1, BrowseComp accuracy, and private AA-Omniscience accuracy equally. Its [published leaderboard](https://artificialanalysis.ai/agents/search-api), checked December 19, lists Exa Auto Objective at 82.36, OpenAI Web Search Medium at 74.40, Firecrawl at 73.49, and TinyFish Web at 71.17. BiggerFish has no official result.
@@ -69,7 +81,7 @@ The estimate transfers the local **paired** public-component changes against Tin
 | Current Balanced | −2.35 points | −8.33 points | **67.6** |
 | Candidate with one follow-up | +1.82 points | −8.33 points | **69.0** |
 
-For the candidate, paired 95% bootstrap limits on this sample were **−13.9 to +17.0** DeepSearchQA points and **−33.3 to +16.7** BrowseComp points. Against TinyFish it won one BrowseComp item, lost two, and tied nine. A single BrowseComp item moves the AA-scale scenario by 2.78 points. These results do not establish a ranking. The candidate's point estimate is below TinyFish's official score and the named AA comparators, even though TinyFish led the provider swaps in our smaller local answer study. Different limits and question sets are sufficient to produce different rankings.
+For the candidate, paired 95% bootstrap limits on this sample (10,000 resamples per split) were **−13.9 to +17.0** DeepSearchQA points and **−33.3 to +16.7** BrowseComp points. Against TinyFish it won one BrowseComp item, lost two, and tied nine. A single BrowseComp item moves the AA-scale scenario by 2.78 points. These results do not establish a ranking. The candidate's point estimate is below TinyFish's official score and the named AA comparators, even though TinyFish had the most exact answers among the provider swaps in our smaller local answer study. Different limits and question sets are sufficient to produce different rankings.
 
 ## Cited briefs and 2026 research
 

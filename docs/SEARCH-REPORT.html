@@ -61,7 +61,7 @@ pre { background: #f2f5f3; border-left: 2px solid #91b4ab; padding: 7pt 9pt; whi
 <header><b>BiggerFish / operating guide</b><span>02 · settings</span></header>
 <h2>Four ways to search</h2>
 <table>
-<thead><tr><th>Preset</th><th>Muse effort</th><th class="num">Context</th><th class="num">Output cap</th><th class="num">Deadline</th></tr></thead>
+<thead><tr><th>Preset</th><th>Muse effort</th><th class="num">Context</th><th class="num">Ranking cap</th><th class="num">Deadline</th></tr></thead>
 <tbody>
 <tr><td><b>Fast</b></td><td>Off (Liquid only)</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
 <tr><td><b>Balanced</b> · default</td><td>Minimal</td><td class="num">3,600 chars</td><td class="num">384 tokens</td><td class="num">2.3 s</td></tr>
@@ -71,7 +71,7 @@ pre { background: #f2f5f3; border-left: 2px solid #91b4ab; padding: 7pt 9pt; whi
 </table>
 <p><b>Fast:</b> use for a known service, page, or quick follow-up. <b>Balanced:</b> the everyday default. <b>Thorough:</b> use when two credible sources might cover different versions or examples. <b>Deep:</b> reserve for difficult source comparisons when the longer deadline is acceptable; then fetch the source to confirm it.</p>
 <h3>Override the preset</h3>
-<p>Use <code>reasoning</code> (<code>minimal</code>, <code>low</code>, or <code>medium</code>) and <code>context_chars</code> (1,500 to 14,000) on a Muse-enabled profile. Context counts JSON characters from the query, purpose and candidates, excluding the fixed instructions. It is not a token limit. Increasing reasoning does not lift the profile’s output cap or deadline.</p>
+<p>Use <code>reasoning</code> (<code>minimal</code>, <code>low</code>, or <code>medium</code>) and <code>context_chars</code> (1,500 to 14,000) on a Muse-enabled profile. Context counts JSON characters from the query, purpose and candidates, excluding the fixed instructions. Optional briefs, quotes, and rewrites can raise the output cap without extending the Muse deadline.</p>
 <pre>POST /v1/search
 {"query":"W3C combobox grid keyboard example","profile":"thorough",
  "reasoning":"minimal","context_chars":8000}</pre>
@@ -186,6 +186,7 @@ pre { background: #f2f5f3; border-left: 2px solid #91b4ab; padding: 7pt 9pt; whi
 <p>Of 86 candidate search calls, 44 attempted a follow-up. Seventeen added sources, for 32 new links in total. The follow-up raised DeepSearchQA F1 by 4.17 points versus current BiggerFish, left BrowseComp unchanged, and cost 1.23 seconds at median search latency. Against raw TinyFish, both public-component uncertainty bands include zero.</p>
 <h3>Why the results are provisional</h3>
 <p>We capped the common reader at three searches and six turns. The pinned-public fetch returned page text on only 28 of 234 attempts; blocked pages, redirects, and formats such as PDF were not opened. A paced repeat removed the 36 TinyFish 429s from the first run without changing fixtures. Full AI brief generation was tested separately from this retrieval comparison.</p>
+<p>At five searches and nine turns on the same 12 BrowseComp questions, TinyFish scored 4/12, Balanced 5/12, and the candidate still 6/12. Search calls rose from 104 to 178. This repeat shows sensitivity to the test setup, not a higher AA score.</p>
 <p class="quiet">Public benchmark sources: <a href="https://huggingface.co/datasets/google/deepsearchqa">DeepSearchQA</a> and <a href="https://openai.com/index/browsecomp/">BrowseComp</a>.</p>
 </section>
 
