@@ -1,5 +1,5 @@
 [Unit]
-Description=BiggerFish search API (TinyFish + Liquid D1.2 reranking)
+Description=BiggerFish search API (TinyFish, Liquid D1.3 and Muse Ember 1.1)
 After=network-online.target
 Wants=network-online.target
 

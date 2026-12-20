@@ -2,7 +2,7 @@
   "name": "hffmnnj.biggerfish",
   "version": "0.1.0",
   "type": "module",
-  "description": "OpenCode V2 plugin for BiggerFish: TinyFish search and fetch with Liquid D1.2 reranking, exposed as Code Mode tools and a websearch provider.",
+  "description": "OpenCode V2 plugin for the BiggerFish search API, exposed as Code Mode tools and a websearch provider.",
   "license": "MIT",
   "repository": {
     "type": "git",

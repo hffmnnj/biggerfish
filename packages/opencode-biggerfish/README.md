@@ -44,6 +44,8 @@ Both tools are registered under the `biggerfish` namespace with `codemode: true`
 
 Wraps `GET /v1/search`. Required: `query`. Optional: `purpose`, `location`, `language`, `include_domains`, `exclude_domains`, `domain_type` (`web`|`news`|`research_paper`), `after_date`, `before_date`, `recency_minutes`, `pub_year_min`, `pub_year_max`, `page`, `include_thumbnail`, `fetch`, `rerank` (default true; `false` returns native TinyFish order). Pass a `purpose` whenever the goal is known; it improves ranking.
 
+Choose `profile: "fast" | "balanced" | "thorough" | "deep"` or omit it for the server default (`balanced`). `reasoning` and `context_chars` override a Muse-enabled preset. The API owns and runs the Vercel `libfx` harness; the plugin starts no agent or model session and holds no model credentials.
+
 Returns compact results (position, original_position, title, url, site_name, snippet, date and optional publication fields), plus a readable text rendering. Ranking model details, probabilities, and credentials are not returned to the model; the tool reports only whether results are reranked or native TinyFish order.
 
 ### `tools.biggerfish.fetch_content`
@@ -56,7 +58,7 @@ The plugin registers provider id `biggerfish` (name `BiggerFish`) through `ctx.w
 
 ## Errors and fallbacks
 
-- Ranking failures inside the API fall back to native TinyFish order and are noted as `native TinyFish order` in search content; the search still succeeds.
+- Muse failures retain Liquid's order. Liquid failures fall back to `native TinyFish order`; the search still succeeds.
 - TinyFish/API failures raise a tool error with the API's safe message, including `Retry-After` hints on 429.
 - If the API service is down, the tool error is: `BiggerFish API is unreachable at ... Start it with: systemctl --user start biggerfish.service`.
 - Search/fetch timeouts are separate options; cancellation from OpenCode propagates through `context.signal`.

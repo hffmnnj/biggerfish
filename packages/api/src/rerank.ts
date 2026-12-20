@@ -290,41 +290,43 @@ export async function rerankResults(options: RerankOptions): Promise<RerankOutco
   const onAbort = () => controller.abort();
   options.signal?.addEventListener("abort", onAbort, { once: true });
 
-  let response: Response;
-  try {
-    response = await options.fetchImpl(options.config.openRouterEndpoint, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify(payload),
-      redirect: "error",
-      signal: controller.signal,
-    });
-  } catch {
-    clearTimeout(timer);
-    options.signal?.removeEventListener("abort", onAbort);
-    if (options.signal?.aborted) throw new RequestAbortedError();
-    const reason: RankingReason = timedOut ? "decision_timeout" : "decision_network_error";
-    return finishFallback(prepared, baseReceipt(reason, options.now() - started), options);
-  }
-  clearTimeout(timer);
-  options.signal?.removeEventListener("abort", onAbort);
-
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => {});
-    const reason: RankingReason = response.status === 429 ? "rate_limited" : "decision_http_error";
-    return finishFallback(prepared, baseReceipt(reason, options.now() - started), options);
-  }
-
   let body: unknown;
   try {
-    body = await response.json();
-  } catch {
+    let response: Response;
+    try {
+      response = await options.fetchImpl(options.config.openRouterEndpoint, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(payload),
+        redirect: "error",
+        signal: controller.signal,
+      });
+    } catch {
+      if (options.signal?.aborted) throw new RequestAbortedError();
+      const reason = timedOut ? "decision_timeout" : "decision_network_error";
+      return finishFallback(prepared, baseReceipt(reason, options.now() - started), options);
+    }
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      const reason = response.status === 429 ? "rate_limited" : "decision_http_error";
+      return finishFallback(prepared, baseReceipt(reason, options.now() - started), options);
+    }
+    try {
+      body = await response.json();
+    } catch {
+      if (options.signal?.aborted) throw new RequestAbortedError();
+      const reason = timedOut ? "decision_timeout" : "decision_invalid_json";
+      return finishFallback(prepared, baseReceipt(reason, options.now() - started), options);
+    }
     if (options.signal?.aborted) throw new RequestAbortedError();
-    return finishFallback(prepared, baseReceipt("decision_invalid_json", options.now() - started), options);
+    if (timedOut) return finishFallback(prepared, baseReceipt("decision_timeout", options.now() - started), options);
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener("abort", onAbort);
   }
 
   let parsed: ParsedDecision;

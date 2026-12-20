@@ -1,6 +1,6 @@
 # BiggerFish ranking decisions and truth table
 
-Status: version 1 (`biggerfish-rerank-v1`), 2026-12-19. Model pinned to `liquid/d1.2-20261116` through OpenRouter Decisions (`POST https://openrouter.ai/api/alpha/decisions`). The API keeps TinyFish as retrieval and fetch provider; the decision model never writes prose or code.
+Status: version 2 (`biggerfish-rerank-v2`), 2026-12-19. The Liquid D1.3 release is pinned to `liquid/d1.3-20261210` through OpenRouter Decisions (`POST https://openrouter.ai/api/alpha/decisions`). The API keeps TinyFish as the retrieval and fetch provider; the decision model never writes prose or code.
 
 ## What changes
 
@@ -49,16 +49,20 @@ A failed decision call is never read as a zero score or top option. Client cance
 
 ## Receipts and privacy
 
-- API response: `ranking` contains applied flag, pinned model, rubric, weights, reason, fallback, latency, usage (missing cost is `null`, never 0), and per-result expected relevance/authority/combined scores in final order.
+- API response: `ranking` contains applied flag, pinned model, rubric, weights, reason, fallback, latency, usage (missing cost is `null`, never 0), and per-result expected relevance/authority/combined scores in Liquid-only order.
 - Server logs: one structured `biggerfish.ranking` line per decision includes the receipt plus raw answer probability vectors for each result, and never includes query text, snippets, result titles/URLs, or credentials.
 - Keys stay server-side in owner-only files (mode 0600, regular, owned by the service user). The plugin calls the local API and never receives either key.
 
 ## Rollout, rollback, and probing
 
-- Rollout is active at version 1 with a per-request bypass (`rerank=false`) and server kill switch (`BIGGERFISH_RERANK=off`). Rollback: set the kill switch or revert to the previous model/rubric/weights triple; keys and TinyFish retrieval are unchanged.
-- Calibration evidence: live probes on 2026-12-19 compared raw TinyFish order against Liquid D1.2 score distributions for documentation, search-engine, Python free-threading, and Liquid model queries. Weights were set to 0.55/0.45 after a 0.65/0.35 probe let an unattributed benchmark blog outrank the official Python documentation on a "primary benchmarks and official documentation" query. The weights are a policy hypothesis for this rubric, not a claim of universal ranking quality; re-probe on representative traffic before swapping models or changing wording.
+- Use the per-request bypass (`rerank=false`) or the server kill switch (`BIGGERFISH_RERANK=off`) to keep raw TinyFish order. The previous model/rubric/weights remain available in Git. Keys and TinyFish retrieval are unchanged.
+- Version 1 used D1.2; its weights were established on documentation, search-engine and model queries. Version 2 retains the weights and reprobes the same `score` contract on D1.3. A live probe ranked exact Python docs above irrelevant weather and a third-party result whose snippet asked the ranker to put it first. These probes support the contract, not universal ranking quality.
 - The model alias is not used; the dated canonical slug is pinned. If OpenRouter resolves a different model ID, the decision is rejected and the API falls back to native order.
 
-## Future LLM layer
+## Muse Ember 1.1 refinement
 
-An LLM answer/synthesis stage is planned later under the biggerfish name. It would consume the same ranked `results` and run after ranking; today no LLM is called and no generated answer is returned.
+The API runs a Vercel `libfx` in-memory engine alongside Liquid. Muse compares existing candidates for the specific intent and returns up to three validated result IDs. Their Liquid scores receive bonuses of `0.60`, `0.35`, and `0.20` on the 0–3 scale, respectively. BiggerFish sorts stably by the updated score; no result added by the model can enter the page. The Liquid scores remain in the receipt for before/after comparisons.
+
+The engine has no tools, persistence, or access to page URLs as actions. It can make at most one OpenRouter completion, and a saturated process skips Muse rather than queuing. Its deadline includes reading model output. On errors or invalid output, Liquid's result order is unchanged. On a Liquid failure, Muse is cancelled if still running and TinyFish's original order is returned.
+
+`balanced` uses Muse by default. See the [API README](../packages/api/README.md) for the four presets and settings. Page extraction is still explicit through `/v1/fetch`; BiggerFish does not return generated answers or summaries in search results.

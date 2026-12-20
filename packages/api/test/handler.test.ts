@@ -73,7 +73,7 @@ describe("health and routing", () => {
 });
 
 describe("GET and POST /v1/search", () => {
-  test("forwards TinyFish filters, reranks with pinned Liquid D1.2, and returns before/after metadata", async () => {
+  test("forwards TinyFish filters, reranks with pinned Liquid D1.3, and returns before/after metadata", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     const logs: Record<string, unknown>[] = [];
     const fetchImpl = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
@@ -196,6 +196,22 @@ describe("GET and POST /v1/search", () => {
     expect(body.results.map((result: { position: number; original_position: number }) => [result.position, result.original_position])).toEqual([[1, 1], [2, 2], [3, 3]]);
     expect(body.ranking).toMatchObject({ applied: false, fallback: "tinyfish_order", reason: "decision_http_error" });
     expect(logs[0]).toMatchObject({ event: "biggerfish.ranking", applied: false, reason: "decision_http_error" });
+  });
+
+  test("Liquid deadline includes downloading the response body", async () => {
+    const { fetchImpl } = fakeFetch({
+      tinyfish: () => jsonResponse(searchResponse()),
+      openrouter: (_url, init) => new Response(new ReadableStream({
+        start(controller) {
+          init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason), { once: true });
+        },
+      }), { headers: { "content-type": "application/json" } }),
+    });
+    const handler = handlerWith(fetchImpl, { config: testConfig({ decisionTimeoutMs: 25 }) }).handler;
+    const response = await handler(new Request(`${base}/v1/search?query=test+query`));
+    const body = await response.json();
+    expect(body.ranking).toMatchObject({ applied: false, reason: "decision_timeout", fallback: "tinyfish_order" });
+    expect(body.results.map((result: { original_position: number }) => result.original_position)).toEqual([1, 2, 3]);
   });
 
   test("maps TinyFish rate limits and auth failures safely", async () => {
