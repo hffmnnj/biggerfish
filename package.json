@@ -7,9 +7,10 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "bun test packages/api/test",
+    "test": "bun test packages/api/test packages/opencode-biggerfish/test",
     "test:api": "bun test packages/api/test",
-    "typecheck": "bun run --cwd packages/api typecheck",
+    "test:plugin": "bun test packages/opencode-biggerfish/test",
+    "typecheck": "bun run --cwd packages/api typecheck && bun run --cwd packages/opencode-biggerfish typecheck",
     "demo": "bun scripts/demo.ts"
   }
 }
