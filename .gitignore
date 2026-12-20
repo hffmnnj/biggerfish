@@ -4,4 +4,5 @@ dist/
 .env
 .env.*
 coverage/
+/scripts/fixtures/*.json
 .DS_Store
