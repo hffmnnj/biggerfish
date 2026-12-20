@@ -23,6 +23,7 @@ bun run demo                       # live before/after TinyFish demo
 - `deploy/biggerfish.service` — systemd user unit
 - `scripts/demo.ts` — before/after demo script
 - `docs/DECISIONS.md` — ranking truth table, rubric, receipts, rollout/rollback
-- `docs/DEMO.md` — generated live TinyFish before/after demo
+- `docs/DEMO.md` — original Liquid D1.2 before/after demo
+- [Search evaluation](docs/EVALUATION.md) and [PDF report](docs/SEARCH-REPORT.pdf) — presets, measured costs, before/after retrieval and the Artificial Analysis estimate
 
 See package READMEs for installation, endpoint and tool details.
