@@ -10,7 +10,7 @@ For an ordinary search, BiggerFish reorders only the candidate set. Original mer
 
 ## Pipeline
 
-1. **Retrieval**: TinyFish search. For complex queries (8+ words, 100+ chars, or quoted phrases; `site:` queries are excluded) the optional AI query planner requests up to three compact clue-preserving queries in parallel with the primary search and uses at most two; planned queries are filtered and merged round-robin while reserving primary top results. A cleaned fallback query runs when fewer than three clean results remain.
+1. **Retrieval**: TinyFish search. For complex queries (8+ words, 100+ chars, or quoted phrases; `site:` queries are excluded) the optional AI query planner requests up to three compact clue-preserving queries in parallel with the primary search and uses at most two; planned queries are filtered and merged round-robin while reserving primary top results. A cleaned fallback query runs when fewer than three clean results remain. Requests with `rerank=false` (or server `BIGGERFISH_RERANK=off`) return native TinyFish order without planning, filtering or enrichment.
 2. **Filtering**: benchmark-leak URLs/text and query-echo SEO pages (crossword/marketplace/search-result pages) are dropped before enrichment. Counts appear in `ranking.query_plan`.
 3. **Enrichment**: up to ten top pages are fetched concurrently with TinyFish Fetch and a public-IP-pinned native fallback, converted to clean Markdown, stripped of boilerplate, chunked, and scored lexically. `llms.txt` is probed on page routes and site roots, validated as Markdown (not HTML/404 SPA fallback), and reduced to query-relevant passages. Exposed by `enrich` and by default on Balanced/Thorough/Deep.
 4. **Liquid decisions**: result relevance/authority (0–3 probabilities) and up to four page plus four `llms.txt` passage relevance questions are bundled into one decision request. The best passage evidence also replaces weak native snippets before ranking.
@@ -46,8 +46,8 @@ Constants live in `packages/api-rs/src/config.rs`. Sort descending by `combined`
 
 | Situation | Action | Receipt reason | Fallback |
 | --- | --- | --- | --- |
-| Request `rerank=false` | Native TinyFish order, no enrichment | `disabled_by_request` | `tinyfish_order` |
-| Server `BIGGERFISH_RERANK=off` | Native TinyFish order | `disabled_by_server` | `tinyfish_order` |
+| Request `rerank=false` | Native TinyFish order; query planner, filters and enrichment disabled | `disabled_by_request` | `tinyfish_order` |
+| Server `BIGGERFISH_RERANK=off` | Native TinyFish order; query planner, filters and enrichment disabled | `disabled_by_server` | `tinyfish_order` |
 | Fewer than 2 results | Native order | `too_few_results` | `tinyfish_order` |
 | Decision key missing/insecure | Native order | `decision_key_missing` | `tinyfish_order` |
 | Decision HTTP 429 | Native order, no retry | `rate_limited` | `tinyfish_order` |

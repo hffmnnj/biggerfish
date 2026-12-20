@@ -196,10 +196,14 @@ pub async fn handle_search(state: &AppState, input: SearchInput) -> Result<Value
     let word_count = input.query.split_whitespace().count();
     let has_site_operator = input.query.to_ascii_lowercase().contains("site:");
     let complex_query = word_count >= 8 || input.query.chars().count() >= 100 || input.query.contains('"');
-    let plan_requested = config.planner_mode == PlannerMode::On || (config.planner_mode == PlannerMode::Auto && complex_query && !has_site_operator);
+    let native_request = !input.rerank;
+    let enhanced_enabled = !native_request && config.rerank_enabled;
+    let plan_requested = enhanced_enabled && (config.planner_mode == PlannerMode::On || (config.planner_mode == PlannerMode::Auto && complex_query && !has_site_operator));
     let planner_available = config.ai_enabled && state.ai.planner_available();
     let planner_enabled = plan_requested && planner_available;
-    let planner_skip_reason = if !config.ai_enabled || config.planner_mode == PlannerMode::Off { "disabled" }
+    let planner_skip_reason = if native_request { "disabled_by_request" }
+        else if !config.rerank_enabled { "disabled_by_server" }
+        else if !config.ai_enabled || config.planner_mode == PlannerMode::Off { "disabled" }
         else if config.planner_mode == PlannerMode::Auto && has_site_operator { "site_query" }
         else if !plan_requested { "not_complex" }
         else if !planner_available { "model_missing" }
@@ -216,7 +220,11 @@ pub async fn handle_search(state: &AppState, input: SearchInput) -> Result<Value
     let upstream = primary_result?;
     let mut dropped_leak = 0usize;
     let mut dropped_spam = 0usize;
-    let primary_clean = clean_result_list(upstream.results.clone(), &mut dropped_leak, &mut dropped_spam);
+    let primary_clean = if input.rerank && config.rerank_enabled {
+        clean_result_list(upstream.results.clone(), &mut dropped_leak, &mut dropped_spam)
+    } else {
+        upstream.results.clone()
+    };
     let primary_clean_count = primary_clean.len();
     let mut sources: Vec<Vec<SearchResult>> = vec![primary_clean];
     let mut used_queries: Vec<String> = Vec::new();
@@ -242,7 +250,7 @@ pub async fn handle_search(state: &AppState, input: SearchInput) -> Result<Value
     let merged_before_fallback = merged.len();
     let mut fallback_added = 0usize;
     let mut query_fallback: Option<Value> = None;
-    if merged.len() < 3 {
+    if input.rerank && config.rerank_enabled && merged.len() < 3 {
         if let Some(clean_query) = cleaned_fallback_query(&input.query) {
             let mut fallback_input = input.clone();
             fallback_input.query = clean_query.clone();

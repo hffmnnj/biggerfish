@@ -1,8 +1,8 @@
 {
   "run_date_local": "2026-12-20",
   "official_aa": false,
-  "baseline_revision": "a0af182e5a07b33cfe9031d64e49b5365d4b7707",
-  "frozen_candidate_source_manifest_sha256": "1bd4f77e21e2ccf0ecb75aba38b6a8218f969e2895b9a03f361ab36cac5a75fe",
+  "baseline_revision": "f66479fa3e722ea41627a286ab43ce4345f334ee",
+  "frozen_candidate_source_manifest_sha256": "2de97c9d1fde7480bfe81d38f381abc8b50c07af8583d893e5499dcf7220fd19",
   "paired_fixture_file_sha256": "67f0962ba1a36ccf3bc4c139b16a4129b3804bd7c99cb826a8ebd4e0abb8d006",
   "model": {
     "search_judgment": "liquid/d1.3-20261210",
@@ -54,8 +54,8 @@
       "deepsearchqa": 20,
       "browsecomp": 12
     },
-    "product_run_utc": "2026-12-20T04:19:33.644Z",
-    "comparator_run_utc": "2026-12-20T04:19:33.644Z",
+    "product_run_utc": "2026-12-20T05:25:32.902Z",
+    "comparator_run_utc": "2026-12-20T05:25:32.902Z",
     "budgets": {
       "searches": 3,
       "fetches": 2,
@@ -72,36 +72,38 @@
         "quality": {
           "deepsearchqa": {
             "n": 20,
-            "score": 0.88,
+            "score": 0.803509,
             "graded": 20,
-            "exact": 15,
+            "exact": 13,
             "partial": 10,
             "failed": 0
           },
           "browsecomp": {
             "n": 12,
-            "score": 0.416667,
+            "score": 0.583333,
             "graded": 12,
-            "exact": 5,
+            "exact": 7,
             "partial": 6,
             "failed": 0
           }
         },
         "search_call_ms": {
-          "count": 85,
-          "p50": 1567.0,
-          "p95": 4923.799999999998
+          "count": 84,
+          "p50": 960.0,
+          "p95": 2734.1499999999987
         },
         "failures": {},
         "public_fetch": {
-          "used": 40,
-          "ok": 17
+          "used": 38,
+          "ok": 11
         },
         "reported_cost": {
-          "search_and_reader_observed_usd": 0.11188423,
-          "judge_shared_usd": 0.0082346,
+          "search_and_reader_observed_usd": 0.11320612,
+          "judge_shared_usd": 0.00831045,
           "planner_estimated_usd": 0,
-          "ai_refiner_estimated_usd": 0
+          "ai_refiner_estimated_usd": 0,
+          "d1_decision_reported_usd": 0,
+          "model_cost_per_search_usd": 0.0
         },
         "query_plan": {},
         "enrichment": {}
@@ -112,54 +114,56 @@
         "quality": {
           "deepsearchqa": {
             "n": 20,
-            "score": 0.855,
+            "score": 0.838333,
             "graded": 20,
-            "exact": 15,
+            "exact": 14,
             "partial": 8,
             "failed": 0
           },
           "browsecomp": {
             "n": 12,
-            "score": 0.666667,
+            "score": 0.583333,
             "graded": 12,
-            "exact": 8,
-            "partial": 4,
+            "exact": 7,
+            "partial": 2,
             "failed": 0
           }
         },
         "search_call_ms": {
-          "count": 79,
-          "p50": 12387.0,
-          "p95": 19302.5
+          "count": 81,
+          "p50": 7223.0,
+          "p95": 13462.0
         },
         "failures": {},
         "public_fetch": {
           "used": 25,
-          "ok": 11
+          "ok": 8
         },
         "reported_cost": {
-          "search_and_reader_observed_usd": 0.23382158,
-          "judge_shared_usd": 0.0077956,
-          "planner_estimated_usd": 0.005664024,
-          "ai_refiner_estimated_usd": 0.009699228
+          "search_and_reader_observed_usd": 0.17975193,
+          "judge_shared_usd": 0.0079901,
+          "planner_estimated_usd": 0.005838646,
+          "ai_refiner_estimated_usd": 0.011366078,
+          "d1_decision_reported_usd": 0.0110177,
+          "model_cost_per_search_usd": 0.000348425
         },
         "query_plan": {
-          "planned_searches": 54,
-          "dropped_spam": 43,
-          "dropped_leak": 108
+          "planned_searches": 59,
+          "dropped_leak": 104,
+          "dropped_spam": 52
         },
         "enrichment": {
-          "searches": 79,
-          "pages_requested": 785,
-          "pages_ok": 500,
-          "native_fallback_pages": 146,
-          "llms_found": 25,
-          "passages_rated": 301,
-          "sum_latency": 546534
+          "searches": 81,
+          "pages_requested": 801,
+          "pages_ok": 435,
+          "native_fallback_pages": 435,
+          "llms_found": 43,
+          "passages_rated": 310,
+          "sum_latency": 307660
         }
       }
     ],
-    "note": "2026-12-20 paired provider-swap run of TinyFish Web vs BiggerFish Rust Balanced (enrichment + query planner + generic AI refiner), same reader/judge and budgets; common fetch upgraded for redirects/PDF; benchmark leakage filters applied to both arms. Exa, Firecrawl and OpenAI-native comparator rows are from the historical 2026-12-19 run and were not rerun."
+    "note": "Final 2026-12-20 paired provider-swap run of TinyFish Web (native rerank=false, no planner/filter/enrichment) vs BiggerFish Rust Balanced (enrichment + query planner + generic AI refiner) on the same Rust service binary; same reader/judge and budgets; common fetch supports bounded redirects and PDF; benchmark leakage filters applied to both arms. Exa, Firecrawl and OpenAI-native comparator rows are from the historical 2026-12-19 run and were not rerun."
   },
   "browsecomp_budget_sensitivity": {
     "run_utc": "2026-12-20T02:27:32.581Z",
@@ -249,16 +253,16 @@
     "scenario_aa_point_estimates": [
       {
         "arm": "rust_candidate_balanced_enriched",
-        "estimate": 78.667,
-        "dsqa_delta": -2.5,
+        "estimate": 72.328,
+        "dsqa_delta": 3.4825,
         "dsqa_conditional_interval": [
-          -14.1667,
-          5.8333
+          -14.8509,
+          22.5
         ],
-        "browsecomp_delta": 25,
+        "browsecomp_delta": 0,
         "browsecomp_conditional_interval": [
-          0,
-          50.0
+          -33.3333,
+          33.3333
         ]
       }
     ],
@@ -298,6 +302,67 @@
           ]
         }
       ]
+    },
+    "historical_2026_12_20_run1": {
+      "anchor_tinyfish_web": 71.167,
+      "assumptions": [
+        "The local paired public-component changes transfer to AA",
+        "Zero change on AA's private Omniscience component",
+        "Conditional arithmetic on the 2026-12-20 fixture sample; not an official ranking"
+      ],
+      "scenario_aa_point_estimates": [
+        {
+          "arm": "rust_candidate_balanced_enriched",
+          "estimate": 78.667,
+          "dsqa_delta": -2.5,
+          "dsqa_conditional_interval": [
+            -14.1667,
+            5.8333
+          ],
+          "browsecomp_delta": 25,
+          "browsecomp_conditional_interval": [
+            0,
+            50.0
+          ]
+        }
+      ],
+      "historical_2026_12_19": {
+        "anchor_tinyfish_web": 71.167,
+        "assumptions": [
+          "The local paired public-component changes transfer to AA",
+          "Zero change on AA's private Omniscience component"
+        ],
+        "scenario_aa_point_estimates": [
+          {
+            "arm": "candidate",
+            "estimate": 68.994486,
+            "dsqa_delta": 1.815789,
+            "dsqa_conditional_interval": [
+              -13.868421,
+              16.964912
+            ],
+            "browsecomp_delta": -8.333333,
+            "browsecomp_conditional_interval": [
+              -33.333333,
+              16.666667
+            ]
+          },
+          {
+            "arm": "biggerfish",
+            "estimate": 67.605597,
+            "dsqa_delta": -2.350877,
+            "dsqa_conditional_interval": [
+              -14.017544,
+              5.982456
+            ],
+            "browsecomp_delta": -8.333333,
+            "browsecomp_conditional_interval": [
+              -25,
+              0
+            ]
+          }
+        ]
+      }
     }
   },
   "paper_search_2026": {
@@ -341,7 +406,7 @@
       "automatic_page_fetch_added": false
     }
   },
-  "rust_candidate_revision": "a0af182e5a07b33cfe9031d64e49b5365d4b7707",
+  "rust_candidate_revision": "eec52f0386471e1e624d958dff1af2c1eda2cde9",
   "historical_paired_answers_2026_12_19": {
     "fixtures": {
       "deepsearchqa": 20,
@@ -633,5 +698,239 @@
       }
     ],
     "unpaced_tinyfish_429s_excluded": 36
+  },
+  "historical_paired_answers_2026_12_20_run1": {
+    "fixtures": {
+      "deepsearchqa": 20,
+      "browsecomp": 12
+    },
+    "product_run_utc": "2026-12-20T04:19:33.644Z",
+    "comparator_run_utc": "2026-12-20T04:19:33.644Z",
+    "budgets": {
+      "searches": 3,
+      "fetches": 2,
+      "turns": 6,
+      "concurrency": 4,
+      "firecrawl_min_start_interval_ms": 7500,
+      "tinyfish_min_start_interval_ms": 5000,
+      "exhaustion": "tool error without execution; final reader turn has tools disabled"
+    },
+    "arms": [
+      {
+        "arm": "tinyfish",
+        "comparable_provider_swap": true,
+        "quality": {
+          "deepsearchqa": {
+            "n": 20,
+            "score": 0.88,
+            "graded": 20,
+            "exact": 15,
+            "partial": 10,
+            "failed": 0
+          },
+          "browsecomp": {
+            "n": 12,
+            "score": 0.416667,
+            "graded": 12,
+            "exact": 5,
+            "partial": 6,
+            "failed": 0
+          }
+        },
+        "search_call_ms": {
+          "count": 85,
+          "p50": 1567.0,
+          "p95": 4923.799999999998
+        },
+        "failures": {},
+        "public_fetch": {
+          "used": 40,
+          "ok": 17
+        },
+        "reported_cost": {
+          "search_and_reader_observed_usd": 0.11188423,
+          "judge_shared_usd": 0.0082346,
+          "planner_estimated_usd": 0,
+          "ai_refiner_estimated_usd": 0
+        },
+        "query_plan": {},
+        "enrichment": {}
+      },
+      {
+        "arm": "candidate",
+        "comparable_provider_swap": true,
+        "quality": {
+          "deepsearchqa": {
+            "n": 20,
+            "score": 0.855,
+            "graded": 20,
+            "exact": 15,
+            "partial": 8,
+            "failed": 0
+          },
+          "browsecomp": {
+            "n": 12,
+            "score": 0.666667,
+            "graded": 12,
+            "exact": 8,
+            "partial": 4,
+            "failed": 0
+          }
+        },
+        "search_call_ms": {
+          "count": 79,
+          "p50": 12387.0,
+          "p95": 19302.5
+        },
+        "failures": {},
+        "public_fetch": {
+          "used": 25,
+          "ok": 11
+        },
+        "reported_cost": {
+          "search_and_reader_observed_usd": 0.23382158,
+          "judge_shared_usd": 0.0077956,
+          "planner_estimated_usd": 0.005664024,
+          "ai_refiner_estimated_usd": 0.009699228
+        },
+        "query_plan": {
+          "planned_searches": 54,
+          "dropped_spam": 43,
+          "dropped_leak": 108
+        },
+        "enrichment": {
+          "searches": 79,
+          "pages_requested": 785,
+          "pages_ok": 500,
+          "native_fallback_pages": 146,
+          "llms_found": 25,
+          "passages_rated": 301,
+          "sum_latency": 546534
+        }
+      }
+    ],
+    "note": "2026-12-20 paired provider-swap run of TinyFish Web vs BiggerFish Rust Balanced (enrichment + query planner + generic AI refiner), same reader/judge and budgets; common fetch upgraded for redirects/PDF; benchmark leakage filters applied to both arms. Exa, Firecrawl and OpenAI-native comparator rows are from the historical 2026-12-19 run and were not rerun."
+  },
+  "repeated_paired_runs": {
+    "runs": 2,
+    "fixtures": {
+      "deepsearchqa": 20,
+      "browsecomp": 12
+    },
+    "aggregation": "Per-question mean across two independent paired reader/judge runs on the same 32 fixtures; paired percentile bootstrap across fixtures.",
+    "run_order": [
+      "earlier_rust_revision",
+      "final_clean_source"
+    ],
+    "run_summaries": {
+      "earlier_rust_revision": {
+        "run_utc": "2026-12-20T04:19:33.644Z",
+        "reader_and_judge": "openai/gpt-5.6-luna",
+        "candidate_note": "earlier Rust Balanced revision (pre cleanup/timeout/rerank-bypass fixes)",
+        "arms": {
+          "tinyfish": {
+            "deepsearchqa": 0.88,
+            "browsecomp": 0.416667,
+            "exact_both": 20
+          },
+          "candidate": {
+            "deepsearchqa": 0.855,
+            "browsecomp": 0.666667,
+            "exact_both": 23
+          }
+        },
+        "conditional_aa": {
+          "estimate": 78.667,
+          "dsqa_delta": -2.5,
+          "browsecomp_delta": 25,
+          "dsqa_ci95": [
+            -14.1667,
+            5.8333
+          ],
+          "browsecomp_ci95": [
+            0,
+            50.0
+          ]
+        }
+      },
+      "final_clean_source": {
+        "run_utc": "2026-12-20T05:25:32.902Z",
+        "reader_and_judge": "openai/gpt-5.6-luna",
+        "candidate_note": "final Rust source; TinyFish arm uses native rerank=false bypass",
+        "arms": {
+          "tinyfish": {
+            "deepsearchqa": 0.803509,
+            "browsecomp": 0.583333,
+            "exact_both": 20
+          },
+          "candidate": {
+            "deepsearchqa": 0.838333,
+            "browsecomp": 0.583333,
+            "exact_both": 21
+          }
+        },
+        "conditional_aa": {
+          "estimate": 72.328,
+          "dsqa_delta": 3.4825,
+          "browsecomp_delta": 0,
+          "dsqa_ci95": [
+            -14.8509,
+            22.5
+          ],
+          "browsecomp_ci95": [
+            -33.3333,
+            33.3333
+          ]
+        }
+      }
+    },
+    "aggregate": {
+      "arms": {
+        "tinyfish": {
+          "deepsearchqa": 0.841754,
+          "browsecomp": 0.5,
+          "exact_both": 20.0
+        },
+        "candidate": {
+          "deepsearchqa": 0.846667,
+          "browsecomp": 0.625,
+          "exact_both": 22.0
+        }
+      },
+      "paired": {
+        "deepsearchqa": {
+          "delta": 0.004912,
+          "ci95": [
+            -7.4254,
+            7.9912
+          ],
+          "n": 20
+        },
+        "browsecomp": {
+          "delta": 0.125,
+          "ci95": [
+            -4.1667,
+            29.1667
+          ],
+          "n": 12
+        }
+      },
+      "conditional_aa": {
+        "estimate": 75.4974,
+        "dsqa_delta_points": 0.4912,
+        "browsecomp_delta_points": 12.5,
+        "dsqa_ci95_points": [
+          -7.4254,
+          7.9912
+        ],
+        "browsecomp_ci95_points": [
+          -4.1667,
+          29.1667
+        ],
+        "assumption": "zero private AA-Omniscience change; public DSQA/BrowseComp deltas weighted equally at 1/3 on AA points",
+        "official": false,
+        "conditional": true
+      }
+    }
   }
 }
