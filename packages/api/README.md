@@ -64,6 +64,8 @@ Optional outputs and search refinement:
 
 These options use a Muse-enabled profile. The brief is labeled `initial_search_snippets` even if a follow-up adds links; it does not use the new snippets. A ready brief distinguishes `verification: "quote_match"` from `"liquid_support"`. The latter is an additional model judgment, not an independent fact check or a full-page read. The response includes `answer_check` timing and usage when a check runs. Use an explicit fetch if the result matters.
 
+For a known paper, use its title as `query` and put the question you want answered in `purpose`. A single matching source can support a brief without needing a ranking decision.
+
 Example:
 
 ```sh

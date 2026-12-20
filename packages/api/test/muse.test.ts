@@ -105,6 +105,31 @@ test("verification without a brief is rejected before calling upstream", async (
   expect(calls).toHaveLength(0);
 });
 
+test("one eligible result can support a brief without a ranking decision or follow-up", async () => {
+  const citation = rawResults()[1]!;
+  const quote = citation.snippet!;
+  const { fetchImpl, calls } = fakeFetch({
+    tinyfish: () => jsonResponse(searchResponse([citation])),
+    muse: () => museStream(JSON.stringify({ ids: [1], answer: [{ id: 1, text: "The guide is canonical.", quote }] })),
+  });
+  const { handler } = handlerWith(fetchImpl);
+  const base = new URL(`${search}&profile=balanced`);
+  const without = await (await handler(new Request(base))).json();
+  expect(without.answer).toBeUndefined();
+  expect(calls).toHaveLength(1);
+  base.searchParams.set("answer", "true");
+  base.searchParams.set("followup", "true");
+  const payload = await (await handler(new Request(base))).json();
+  expect(payload.answer).toMatchObject({
+    status: "ready", verification: "quote_match", parts: [{ citation: { position: 1, url: citation.url, quote } }],
+  });
+  expect(payload.ranking).toMatchObject({
+    applied: false, reason: "too_few_results", muse: { reason: "agreement", applied: false },
+    followup: { attempted: false, reason: "unavailable" },
+  });
+  expect(calls).toHaveLength(3);
+});
+
 test("verification timeout keeps the ranked page but does not release the draft", async () => {
   const { fetchImpl, calls } = fakeFetch({
     tinyfish: () => jsonResponse(searchResponse()),

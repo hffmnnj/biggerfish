@@ -93,11 +93,12 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
       timeoutMs: config.searchTimeoutMs,
     });
     const prepared = prepareResults(upstream.results);
+    const singleSource = prepared.length === 1 && (input.answer === true || input.evidence === true);
     let results = prepared;
     let receipt: RankingReceipt;
     let muse: MuseReceipt;
     let evidence: EvidenceQuote[] = [];
-    let answer: SearchAnswer = { status: "unavailable" };
+    let answer: SearchAnswer = { status: prepared.length ? "unavailable" : "insufficient_evidence" };
     let followup: FollowupReceipt | undefined = wantsFollowup
       ? followupReceipt(config.followupMode === "off" ? "off" : allowFollowup ? "unavailable" : "unsupported_request")
       : undefined;
@@ -138,7 +139,7 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
           timeoutMs: Math.min(config.museTimeoutMs ?? preset.timeoutMs, preset.timeoutMs),
         },
         signal: AbortSignal.any([request.signal, controller.signal]),
-        allowFollowup,
+        allowFollowup: allowFollowup && !singleSource,
         allowEvidence: input.evidence,
         allowAnswer: input.answer,
       }) : undefined;
@@ -147,14 +148,14 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
         await suggestion;
         throw error;
       });
-      if (!outcome.receipt.applied) controller.abort();
+      if (!outcome.receipt.applied && !singleSource) controller.abort();
       receipt = outcome.receipt;
       results = outcome.results;
       if (suggestion) {
         const plan = await suggestion;
         const refined = applyMuse(outcome, plan);
         results = refined.results;
-        muse = refined.muse;
+        muse = singleSource ? plan.receipt : refined.muse;
         logEvent({ event: "biggerfish.muse", ...muse });
         if (allowFollowup) {
           const expanded = await searchFollowup({
@@ -167,14 +168,15 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
           logEvent({ event: "biggerfish.followup", ...safe });
         }
         if (input.evidence) evidence = snippetEvidence(results, plan.quotes ?? []);
-        if (input.answer && outcome.receipt.applied) answer = snippetAnswer(results, plan);
+        if (input.answer && (outcome.receipt.applied || singleSource)) answer = snippetAnswer(results, plan);
       } else {
         muse = museReceipt(!config.museEnabled ? "disabled_by_server" : "disabled_by_request");
       }
     }
     let answerCheck: Awaited<ReturnType<typeof checkAnswer>>["receipt"] | undefined;
     if (input.verify_answer && answer.status === "ready") {
-      const checked = await checkAnswer(answer, input.query, keys.openrouter, request.signal);
+      const target = input.purpose ? `Query: ${input.query}\nPurpose: ${input.purpose}` : input.query;
+      const checked = await checkAnswer(answer, target, keys.openrouter, request.signal);
       answer = checked.answer;
       answerCheck = checked.receipt;
       logEvent({ event: "biggerfish.answer_check", ...answerCheck });
