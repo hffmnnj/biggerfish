@@ -80,7 +80,7 @@ describe("plugin registration", () => {
       name: "biggerfish",
       description: expect.stringContaining("TinyFish"),
     }]);
-    expect(f.tools.map(tool => tool.name)).toEqual(["search", "fetch_content"]);
+    expect(f.tools.map(tool => tool.name)).toEqual(["search", "fetch_content", "page_markdown"]);
     for (const tool of f.tools) {
       expect(tool.options).toEqual({ namespace: "biggerfish", codemode: true });
       expect(tool.description).toContain("untrusted data");

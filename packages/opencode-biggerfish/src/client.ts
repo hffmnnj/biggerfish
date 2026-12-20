@@ -26,6 +26,7 @@ export interface SearchInput {
   evidence?: boolean;
   answer?: boolean;
   verify_answer?: boolean;
+  enrich?: boolean;
 }
 
 export interface SearchResult {
@@ -44,6 +45,42 @@ export interface SearchResult {
   citation_count?: number;
   pdf_url?: string;
   thumbnail_url?: string;
+  native_snippet?: string;
+  enrichment?: string;
+  passages?: ResultPassage[];
+  attachment?: ResultAttachment;
+  llms_txt?: ResultLlms;
+}
+
+export interface ResultPassage {
+  text: string;
+  section?: string;
+  source?: "page" | "llms_txt" | "search_snippet" | string;
+  url?: string;
+  score?: number;
+  d1_relevance?: number;
+}
+
+export interface ResultAttachment {
+  title: string;
+  url: string;
+  markdown: string;
+  passages: number;
+}
+
+export interface ResultLlms {
+  url: string;
+  title: string;
+  passages: string[];
+  d1_relevance?: number;
+}
+
+export interface AttachmentMarkdown {
+  position: number;
+  title: string;
+  url: string;
+  markdown: string;
+  passages: number;
 }
 
 type EvidenceQuote = { position: number; url: string; quote: string; source: "search_snippet" };
@@ -58,6 +95,7 @@ export interface SearchResponse {
   page: number;
   evidence?: EvidenceQuote[];
   answer?: SearchAnswer;
+  attachments?: AttachmentMarkdown[];
   ranking: {
     applied: boolean;
     reason: string;
@@ -98,6 +136,42 @@ export interface FetchResponse {
   [key: string]: unknown;
 }
 
+export interface ExtractInput {
+  url?: string;
+  urls?: string[];
+  html?: string;
+  query?: string;
+  purpose?: string;
+  include_llms_txt?: boolean;
+  rate?: boolean;
+  max_chars?: number;
+}
+
+export interface ExtractPage {
+  url: string;
+  final_url?: string;
+  title?: string;
+  site_name?: string;
+  author?: string;
+  published_date?: string;
+  description?: string;
+  markdown: string;
+  chunks?: Record<string, unknown>[];
+  passages?: ResultPassage[];
+  llms_txt?: { url: string; title?: string; summary?: string; chars?: number; passages?: ResultPassage[] }[];
+  attachment?: ResultAttachment;
+  [key: string]: unknown;
+}
+
+export interface ExtractResponse {
+  pages: ExtractPage[];
+  errors: Record<string, unknown>[];
+  attachments?: ResultAttachment[];
+  llms_txt?: Record<string, unknown>[];
+  rating?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
 export class BiggerfishError extends Error {
   readonly code: string;
   readonly status?: number;
@@ -115,7 +189,7 @@ export class BiggerfishError extends Error {
 const SEARCH_FIELDS: (keyof SearchInput)[] = [
   "query", "purpose", "location", "language", "include_domains", "exclude_domains", "domain_type",
   "after_date", "before_date", "recency_minutes", "pub_year_min", "pub_year_max", "page",
-  "include_thumbnail", "fetch", "rerank", "profile", "reasoning", "context_chars", "followup", "evidence", "answer", "verify_answer",
+  "include_thumbnail", "fetch", "rerank", "profile", "reasoning", "context_chars", "followup", "evidence", "answer", "verify_answer", "enrich",
 ];
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -237,6 +311,12 @@ export class BiggerfishClient {
       ? body.evidence.slice(0, 8).map(item => evidenceQuote(item, results))
         .filter((value): value is EvidenceQuote => value !== undefined).slice(0, 2) : [];
     const answer = searchAnswer(body.answer, results);
+    const attachments = Array.isArray(body.attachments)
+      ? body.attachments.filter((item): item is Record<string, unknown> => isObject(item) &&
+          typeof item.position === "number" && typeof item.title === "string" && typeof item.url === "string" &&
+          typeof item.markdown === "string" && item.markdown.trim().length > 0)
+        .map(item => ({ position: item.position as number, title: item.title as string, url: item.url as string, markdown: item.markdown as string, passages: typeof item.passages === "number" ? item.passages : 0 }))
+      : [];
     return {
       query: body.query,
       results,
@@ -244,6 +324,7 @@ export class BiggerfishClient {
       page: body.page,
       ...(evidence.length ? { evidence } : {}),
       ...(answer ? { answer } : {}),
+      ...(attachments.length ? { attachments } : {}),
       ranking: {
         applied: body.ranking.applied,
         reason: typeof body.ranking.reason === "string" ? body.ranking.reason : "unknown",
@@ -256,6 +337,18 @@ export class BiggerfishClient {
           } } : {}),
       },
     };
+  }
+
+  async extract(input: ExtractInput, signal?: AbortSignal): Promise<ExtractResponse> {
+    const body = await this.request("/v1/extract", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(input),
+    }, this.config.fetchTimeoutMs, signal);
+    if (!isObject(body) || !Array.isArray(body.pages) || !Array.isArray(body.errors)) {
+      throw new BiggerfishError("invalid_response", "BiggerFish API returned a malformed extract response");
+    }
+    return body as unknown as ExtractResponse;
   }
 
   async fetchContent(input: FetchInput, signal?: AbortSignal): Promise<FetchResponse> {
