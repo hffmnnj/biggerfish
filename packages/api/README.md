@@ -1,10 +1,10 @@
 # BiggerFish API
 
-Standalone HTTP API over TinyFish TinySearch/TinyFetch. By default it reranks each TinySearch page with the Liquid D1.2 decision model (`liquid/d1.2-20261116` via OpenRouter Decisions), using per-result relevance and source-authority score distributions. On any decision failure it returns native TinyFish order with a receipt.
+Standalone HTTP API over TinyFish TinySearch/TinyFetch. Liquid D1.3 scores relevance and source authority; Muse Ember 1.1 can refine close calls using the existing snippets. Both models use OpenRouter. When Muse fails, the search keeps the Liquid ranking. When Liquid fails, it keeps TinyFish's order.
 
 ## Run
 
-Requires Bun 1.4+ and Node-compatible filesystem access.
+Requires Bun 1.4.2+, Node-compatible filesystem access, and a supported `libfx` native addon for Muse (Linux glibc or macOS, x64/arm64). Without the addon, ordinary Liquid and TinyFish search still work.
 
 ```sh
 bun install
@@ -19,6 +19,8 @@ Defaults: `127.0.0.1:4137`. Configuration comes from environment variables; cred
 - `BIGGERFISH_HOST`, `BIGGERFISH_PORT` (default `127.0.0.1`, `4137`)
 - `BIGGERFISH_RERANK=off` — kill switch to native TinyFish order while keeping the API up
 - `BIGGERFISH_DECISION_TIMEOUT_MS` (default `4000`, range 250–30000)
+- `BIGGERFISH_SEARCH_PROFILE` (default `balanced`) selects the server-wide preset for omitted `profile` values.
+- `BIGGERFISH_MUSE=off` disables Muse while preserving Liquid. `BIGGERFISH_MUSE_TIMEOUT_MS` optionally caps all Muse deadlines (250–7000).
 
 Systemd user unit: `deploy/biggerfish.service`. Install with:
 
@@ -33,13 +35,22 @@ curl -s http://127.0.0.1:4137/health
 
 ### `GET /health`
 
-Returns `{ ok, service, version, model, rubric, weights, rerank_enabled, rerank_available, tinyfish_key, tinyfish_key_source, openrouter_key, openrouter_key_source }`. Returns 503 when the TinyFish key is missing. No credential values or credential paths are exposed.
+Returns the API version, Liquid configuration, Muse model, harness, default profile, and key readiness. `muse.configured` describes configuration, not an upstream availability probe. Returns 503 when the TinyFish key is missing. No credential values or paths are exposed.
 
 ### `GET /v1/search` or `POST /v1/search`
 
-Takes TinySearch parameters plus `rerank` (boolean, default `true`). GET uses query parameters; POST takes a JSON object of the same names.
+Takes TinySearch parameters plus ranking settings. GET uses query parameters; POST takes a JSON object of the same names.
 
 Supported fields: `query` (required, ≤2000 chars), `purpose` (≤2000), `location`, `language`, `include_domains`, `exclude_domains`, `domain_type` (`web`|`news`|`research_paper`), `after_date`, `before_date`, `recency_minutes`, `pub_year_min`, `pub_year_max`, `page` (0–10), `include_thumbnail`, `fetch` (JSON-encoded object, ≤256 chars), `rerank`.
+
+| `profile` | Muse reasoning | Context limit | Muse deadline | When to use |
+| --- | --- | ---: | ---: | --- |
+| `fast` | Off | — | — | Known pages and quick follow-up queries |
+| `balanced` (default) | `minimal` | 3,600 chars | 2.3 s | Everyday search |
+| `thorough` | `low` | 6,400 chars | 3.6 s | Similar pages, specific versions and author intent |
+| `deep` | `medium` | 11,000 chars | 7 s | Difficult comparisons where waiting is acceptable |
+
+`reasoning=minimal|low|medium` and `context_chars=1500..14000` override a Muse preset. The context limit counts serialized query, purpose, and candidate snippets, excluding the fixed system prompt. It is not a token count. Overrides do not increase the preset's output token limit or deadline. `rerank=false` bypasses both models.
 
 Example:
 
@@ -68,8 +79,8 @@ Response:
   "page": 0,
   "ranking": {
     "applied": true,
-    "model": "liquid/d1.2-20261116",
-    "rubric": "biggerfish-rerank-v1",
+    "model": "liquid/d1.3-20261210",
+    "rubric": "biggerfish-rerank-v2",
     "weights": { "relevance": 0.55, "authority": 0.45 },
     "fallback": null,
     "reason": "reranked",
@@ -82,7 +93,7 @@ Response:
 }
 ```
 
-`position` is the final order; `original_position` is TinyFish's native order (1-based within the returned page). `ranking.scores` is ordered by final rank. Send `rerank=false` for raw native TinyFish order with `ranking.reason = "disabled_by_request"`.
+`position` is the final order; `original_position` is TinyFish's native order (1-based within the page). `ranking.scores` keeps the Liquid-only order for comparison. `ranking.muse` reports the stage outcome and effective settings; `applied` means Muse actually changed the order. The optional `usage.estimated_cost_usd` uses reported token counts and OpenRouter catalog prices, not actual billed cost. Aborted/provider-failed attempts may still bill tokens even if usage wasn't returned.
 
 Errors use `{ "error": { "code", "message", "details"? } }`. TinyFish rate limits return 429 with `Retry-After` when supplied. Request validation failures return 400. Missing server-side keys return 503. Upstream TinyFish auth/billing failures return safe 502 messages without echoing credentials.
 
@@ -92,4 +103,4 @@ Wraps TinyFetch with validated fields: `urls` (1–10 http/https URLs), `purpose
 
 ## Ranking contract
 
-See `../../docs/DECISIONS.md`. The model judges relevance and authority per result; code combines the distributions with versioned weights, sorts stably, and falls back to native TinyFish order on every failure. No LLM is used in this package; an LLM answer layer is a planned future addition under the biggerfish name.
+See `../../docs/DECISIONS.md`. Muse reads titles, URL host/path, dates, and snippets. The harness makes one in-memory model request with no history or tools. It returns candidate IDs only; original titles, snippets, and links remain untouched. To read stronger evidence, call `/v1/fetch` explicitly with `highlights` and a focused question.

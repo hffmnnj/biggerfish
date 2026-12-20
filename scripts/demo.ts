@@ -40,8 +40,8 @@ const cases: DemoCase[] = [
     purpose: "Find a production-ready self-hosted search engine to embed in a small app",
   },
   {
-    query: "liquid d1.2 decision model",
-    purpose: "Find official documentation and model details for Liquid D1.2",
+    query: "liquid d1.3 decision model",
+    purpose: "Find official documentation and model details for Liquid D1.3",
   },
   {
     query: "systemd user service environment variables",
@@ -61,7 +61,7 @@ function cell(result: Result | undefined): string {
 }
 
 async function runSearch(item: DemoCase): Promise<SearchBody> {
-  const url = `${API}/v1/search?${new URLSearchParams({ query: item.query, purpose: item.purpose })} `.trim();
+  const url = `${API}/v1/search?${new URLSearchParams({ query: item.query, purpose: item.purpose, profile: "fast" })}`;
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
   return await response.json() as SearchBody;
@@ -70,7 +70,7 @@ async function runSearch(item: DemoCase): Promise<SearchBody> {
 const lines: string[] = [
   "# BiggerFish live demo: TinyFish before vs after",
   "",
-  `Generated against ${API} on ${new Date().toISOString()}. Each section uses one live TinyFish result page; **before** is the same page sorted by TinyFish's native \`original_position\`, **after** is BiggerFish's returned order. Ranking uses ${"\`liquid/d1.2-20261116\`"}; no LLM is involved.`,
+  `Generated against ${API} on ${new Date().toISOString()}. Each section uses one live TinyFish result page; **before** is the same page sorted by TinyFish's native \`original_position\`, **after** is BiggerFish's returned order. Uses the Liquid-only \`fast\` profile. The exact model appears in each receipt.`,
   "",
 ];
 

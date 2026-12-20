@@ -73,7 +73,7 @@ describe("health and routing", () => {
 });
 
 describe("GET and POST /v1/search", () => {
-  test("forwards TinyFish filters, reranks with pinned Liquid D1.2, and returns before/after metadata", async () => {
+  test("forwards TinyFish filters, reranks with pinned Liquid D1.3, and returns before/after metadata", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     const logs: Record<string, unknown>[] = [];
     const fetchImpl = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {

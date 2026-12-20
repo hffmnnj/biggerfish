@@ -1,10 +1,10 @@
 # BiggerFish
 
-BiggerFish is a standalone web search API and OpenCode V2 plugin built on TinyFish search and fetch, with result ranking enhanced by the Liquid D1.2 decision model.
+BiggerFish is a standalone web search API and OpenCode V2 plugin. TinyFish retrieves candidates, Liquid D1.3 scores them, and Muse Ember 1.1 helps break close calls.
 
-- **Standalone API** (`packages/api`): wraps TinySearch and TinyFetch, reranks TinyFish results with per-result relevance and source-authority judgments from `liquid/d1.2-20261116` through OpenRouter Decisions, and falls back to native TinyFish order on any decision failure.
+- **Standalone API** (`packages/api`): wraps TinySearch and TinyFetch, reranks TinyFish results with per-result relevance and source-authority judgments from `liquid/d1.3-20261210` through OpenRouter Decisions, and falls back to native TinyFish order on any decision failure.
 - **OpenCode V2 plugin** (`packages/opencode-biggerfish`): exposes `biggerfish` Code Mode tools (`tools.biggerfish.search`, `tools.biggerfish.fetch_content`) and a native websearch provider that call the standalone API.
-- **Future LLM layer**: the biggerfish name and API are intended to later host an LLM answer/synthesis stage over the same ranked results. No LLM is used today; ranking uses a decision model only.
+- **Muse refinement**: the API embeds Vercel's `libfx` and calls Muse Ember 1.1 through OpenRouter in parallel with Liquid. `balanced` is the default; use `fast` for Liquid only or `thorough`/`deep` for more context and reasoning. No generated prose or automatic page fetching.
 
 ## Quick start
 

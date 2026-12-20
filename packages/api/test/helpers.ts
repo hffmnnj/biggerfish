@@ -1,4 +1,4 @@
-import type { ServerConfig } from "../src/config.ts";
+import { MODEL_ID, type ServerConfig } from "../src/config.ts";
 import type { LoadedKeys } from "../src/keys.ts";
 import { createHandler, type HandlerOptions } from "../src/handler.ts";
 import type { SearchResult } from "../src/tinyfish.ts";
@@ -9,6 +9,9 @@ export function testConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     port: 4137,
     configDir: "/nonexistent-biggerfish-test",
     rerankEnabled: true,
+    museEnabled: true,
+    searchProfile: "fast",
+    museTimeoutMs: 1000,
     decisionTimeoutMs: 1000,
     searchTimeoutMs: 1000,
     fetchTimeoutMs: 1000,
@@ -73,7 +76,7 @@ export function scoreAnswer(values: number[]): Record<string, unknown> {
 export function decisionResponse(
   count: number,
   scoreFor: (index: number) => { relevance: number[]; authority: number[] },
-  model = "liquid/d1.2-20261116",
+  model = MODEL_ID,
 ): Record<string, unknown> {
   const answers: Record<string, unknown> = {};
   for (let index = 0; index < count; index++) {
@@ -103,6 +106,7 @@ export interface RecordedCall {
 export function fakeFetch(routes: {
   tinyfish?: (url: string, init?: RequestInit) => Response | Promise<Response>;
   openrouter?: (url: string, init?: RequestInit) => Response | Promise<Response>;
+  muse?: (url: string, init?: RequestInit) => Response | Promise<Response>;
   fetch?: (url: string, init?: RequestInit) => Response | Promise<Response>;
 }): { fetchImpl: typeof fetch; calls: RecordedCall[] } {
   const calls: RecordedCall[] = [];
@@ -112,6 +116,7 @@ export function fakeFetch(routes: {
     if (url.startsWith("https://tinyfish.test/search") && routes.tinyfish) return routes.tinyfish(url, init);
     if (url === "https://tinyfish.test/fetch" && routes.fetch) return routes.fetch(url, init);
     if (url === "https://openrouter.test/api/alpha/decisions" && routes.openrouter) return routes.openrouter(url, init);
+    if (url === "https://openrouter.ai/api/v1/chat/completions" && routes.muse) return routes.muse(url, init);
     throw new Error(`Unexpected fetch: ${url}`);
   }) as typeof fetch;
   return { fetchImpl, calls };

@@ -1,12 +1,14 @@
 import type { ServerConfig } from "./config.ts";
-import { AUTHORITY_WEIGHT, MODEL_ID, RELEVANCE_WEIGHT, RERANK_RUBRIC } from "./config.ts";
+import { AUTHORITY_WEIGHT, MODEL_ID, MUSE_MODEL_ID, RELEVANCE_WEIGHT, RERANK_RUBRIC } from "./config.ts";
 import { errorBody, HttpError, RequestAbortedError } from "./errors.ts";
 import type { LoadedKeys } from "./keys.ts";
+import { applyMuse, createMuseReranker, museReceipt, type MuseReceipt } from "./muse.ts";
+import { SEARCH_PRESETS } from "./presets.ts";
 import { disabledReceipt, prepareResults, rerankResults, type DecisionEvidence, type RankingReceipt } from "./rerank.ts";
 import { fetchTinyfish, searchTinyfish } from "./tinyfish.ts";
 import { fetchInputFromJson, parseSearchInput, queryParamsToObject } from "./validate.ts";
 
-export const SERVICE_VERSION = "0.1.0";
+export const SERVICE_VERSION = "0.2.0";
 
 export interface HandlerOptions {
   config: ServerConfig;
@@ -63,9 +65,15 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
   const fetchImpl = options.fetchImpl ?? fetch;
   const now = options.now ?? (() => Date.now());
   const logEvent = options.logEvent ?? ((event: Record<string, unknown>) => console.error(JSON.stringify(event)));
+  const suggestWithMuse = createMuseReranker(fetchImpl);
 
   async function handleSearch(request: Request, rawInput: unknown): Promise<Response> {
     const input = parseSearchInput(rawInput);
+    const profile = input.profile ?? config.searchProfile;
+    const preset = SEARCH_PRESETS[profile];
+    if ((input.reasoning !== undefined || input.context_chars !== undefined) && (!preset || !input.rerank)) {
+      throw new HttpError(400, "invalid_request", "reasoning and context_chars require a Muse search profile and rerank=true");
+    }
     if (!keys.tinyfish) {
       throw new HttpError(503, "tinyfish_key_missing", "TinyFish API key is not configured for biggerfish");
     }
@@ -77,12 +85,16 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
     const prepared = prepareResults(upstream.results);
     let results = prepared;
     let receipt: RankingReceipt;
+    let muse: MuseReceipt;
     if (!input.rerank) {
       receipt = disabledReceipt("disabled_by_request");
+      muse = museReceipt("disabled_by_request");
     } else if (!config.rerankEnabled) {
       receipt = disabledReceipt("disabled_by_server");
+      muse = museReceipt("disabled_by_server");
     } else {
-      const outcome = await rerankResults({
+      const controller = new AbortController();
+      const liquid = rerankResults({
         results: prepared,
         query: input.query,
         purpose: input.purpose,
@@ -99,15 +111,43 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
           });
         },
       });
-      results = outcome.results;
+      const suggestion = preset && config.museEnabled ? suggestWithMuse({
+        results: prepared,
+        query: input.query,
+        purpose: input.purpose,
+        openRouterKey: keys.openrouter,
+        settings: {
+          ...preset,
+          reasoning: input.reasoning ?? preset.reasoning,
+          contextChars: input.context_chars ?? preset.contextChars,
+          timeoutMs: Math.min(config.museTimeoutMs ?? preset.timeoutMs, preset.timeoutMs),
+        },
+        signal: AbortSignal.any([request.signal, controller.signal]),
+      }) : undefined;
+      const outcome = await liquid.catch(async (error: unknown) => {
+        controller.abort();
+        await suggestion;
+        throw error;
+      });
+      if (!outcome.receipt.applied) controller.abort();
       receipt = outcome.receipt;
+      results = outcome.results;
+      if (suggestion) {
+        const refined = applyMuse(outcome, await suggestion);
+        results = refined.results;
+        muse = refined.muse;
+        logEvent({ event: "biggerfish.muse", ...muse });
+      } else {
+        muse = museReceipt(!config.museEnabled ? "disabled_by_server" : "disabled_by_request");
+      }
     }
+    if (request.signal.aborted) throw new RequestAbortedError();
     return jsonResponse({
       query: upstream.query,
       results,
       total_results: upstream.total_results,
       page: upstream.page,
-      ranking: receipt,
+      ranking: { ...receipt, profile, muse },
     });
   }
 
@@ -143,6 +183,13 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
         weights: { relevance: RELEVANCE_WEIGHT, authority: AUTHORITY_WEIGHT },
         rerank_enabled: config.rerankEnabled,
         rerank_available: Boolean(config.rerankEnabled && keys.openrouter),
+        muse: {
+          model: MUSE_MODEL_ID,
+          harness: "libfx",
+          default_profile: config.searchProfile,
+          configured: Boolean(config.rerankEnabled && config.museEnabled && keys.openrouter),
+          timeout_cap_ms: config.museTimeoutMs ?? null,
+        },
         tinyfish_key: keys.tinyfish ? "loaded" : "missing",
         tinyfish_key_source: keys.tinyfishSource,
         openrouter_key: keys.openrouter ? "loaded" : "missing",

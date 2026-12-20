@@ -114,7 +114,7 @@ describe("decision response validation", () => {
 
     const cases: unknown[] = [
       { ...valid, model: "liquid/d1.3-ultra" },
-      { ...valid, model: "liquid/d1.2" },
+      { ...valid, model: "liquid/d1.3" },
       { ...valid, answers: undefined },
       { ...valid, answers: {} },
       { ...valid, answers: { r1_relevance: { type: "refusal" }, r1_authority: scoreAnswer(probabilities(1)) } },

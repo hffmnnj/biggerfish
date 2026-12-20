@@ -1,4 +1,5 @@
 import { HttpError } from "./errors.ts";
+import { isSearchProfile, MAX_CONTEXT_CHARS, MIN_CONTEXT_CHARS, MUSE_REASONING, type MuseReasoning, type SearchProfile } from "./presets.ts";
 
 export type DomainType = "web" | "news" | "research_paper";
 
@@ -19,6 +20,9 @@ export interface SearchInput {
   include_thumbnail?: boolean;
   fetch?: string;
   rerank: boolean;
+  profile?: SearchProfile;
+  reasoning?: MuseReasoning;
+  context_chars?: number;
 }
 
 export interface FetchInput {
@@ -46,7 +50,7 @@ export interface FetchInput {
 const SEARCH_KEYS = new Set([
   "query", "purpose", "location", "language", "include_domains", "exclude_domains", "domain_type",
   "after_date", "before_date", "recency_minutes", "pub_year_min", "pub_year_max", "page",
-  "include_thumbnail", "fetch", "rerank",
+  "include_thumbnail", "fetch", "rerank", "profile", "reasoning", "context_chars",
 ]);
 
 const FETCH_KEYS = new Set([
@@ -175,6 +179,11 @@ export function parseSearchInput(raw: unknown): SearchInput {
       invalid("fetch must be valid JSON", "fetch");
     }
   }
+  const profile = stringField(input.profile, "profile", 20);
+  if (profile !== undefined && !isSearchProfile(profile)) invalid("profile must be fast, balanced, thorough, or deep", "profile");
+  const rawReasoning = stringField(input.reasoning, "reasoning", 20);
+  const reasoning = MUSE_REASONING.find(value => value === rawReasoning);
+  if (rawReasoning !== undefined && reasoning === undefined) invalid("reasoning must be minimal, low, or medium", "reasoning");
   return {
     query: query!,
     ...(stringField(input.purpose, "purpose", 2000) !== undefined ? { purpose: stringField(input.purpose, "purpose", 2000)! } : {}),
@@ -192,6 +201,9 @@ export function parseSearchInput(raw: unknown): SearchInput {
     ...(booleanField(input.include_thumbnail, "include_thumbnail") !== undefined ? { include_thumbnail: booleanField(input.include_thumbnail, "include_thumbnail")! } : {}),
     ...(fetchConfig !== undefined ? { fetch: fetchConfig } : {}),
     rerank: booleanField(input.rerank, "rerank") ?? true,
+    profile,
+    reasoning,
+    context_chars: integerField(input.context_chars, "context_chars", MIN_CONTEXT_CHARS, MAX_CONTEXT_CHARS),
   };
 }
 

@@ -19,6 +19,9 @@ export interface SearchInput {
   include_thumbnail?: boolean;
   fetch?: string;
   rerank?: boolean;
+  profile?: "fast" | "balanced" | "thorough" | "deep";
+  reasoning?: "minimal" | "low" | "medium";
+  context_chars?: number;
 }
 
 export interface SearchResult {
@@ -99,7 +102,7 @@ export class BiggerfishError extends Error {
 const SEARCH_FIELDS: (keyof SearchInput)[] = [
   "query", "purpose", "location", "language", "include_domains", "exclude_domains", "domain_type",
   "after_date", "before_date", "recency_minutes", "pub_year_min", "pub_year_max", "page",
-  "include_thumbnail", "fetch", "rerank",
+  "include_thumbnail", "fetch", "rerank", "profile", "reasoning", "context_chars",
 ];
 
 function isObject(value: unknown): value is Record<string, unknown> {
