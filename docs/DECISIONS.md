@@ -1,25 +1,38 @@
 # BiggerFish ranking decisions and truth table
 
-Status: version 2 (`biggerfish-rerank-v2`), 2026-12-19. The Liquid D1.3 release is pinned to `liquid/d1.3-20261210` through OpenRouter Decisions (`POST https://openrouter.ai/api/alpha/decisions`). The API keeps TinyFish as the retrieval and fetch provider; the decision model never writes prose or code.
+Status: Rust API 0.4.0 (`biggerfish-rerank-v3`), 2026-12-20. The standalone service lives in `packages/api-rs` (Axum + Tokio + Reqwest). It keeps TinyFish as retrieval and fetch infrastructure, Liquid D1.3 for structured decisions, and any OpenAI- or Anthropic-compatible chat model for optional refinement and query planning. The decision model never writes prose or code.
 
 ## What changes
 
-TinyFish returns a page of ranked results. For an ordinary search, BiggerFish preserves that candidate set and reorders only the first `MAX_RERANK_RESULTS` (12) when the model returns valid judgments. Original TinyFish order is retained as `original_position` and as the stable tie-break. Results beyond 12 are appended in native order. An explicit paper year range filters the indexed year before ranking; a failed or disabled optional follow-up never changes the eligible initial results.
+TinyFish returns a page of ranked results. BiggerFish filters benchmark-leak and query-echo spam pages, optionally plans extra queries for complex questions, merges up to ten candidates, and enriches top results with page-to-Markdown extraction before ranking.
+
+For an ordinary search, BiggerFish reorders only the candidate set. Original merged order is retained as `original_position` and as the stable tie-break. Results beyond what the decision model can score are appended in native order. A paper year range filters the indexed year before ranking; a failed or disabled optional follow-up never changes the eligible initial results.
+
+## Pipeline
+
+1. **Retrieval**: TinyFish search. For complex queries (8+ words, 100+ chars, or quoted phrases; `site:` queries are excluded) the optional AI query planner requests up to three compact clue-preserving queries in parallel with the primary search and uses at most two; planned queries are filtered and merged round-robin while reserving primary top results. A cleaned fallback query runs when fewer than three clean results remain.
+2. **Filtering**: benchmark-leak URLs/text and query-echo SEO pages (crossword/marketplace/search-result pages) are dropped before enrichment. Counts appear in `ranking.query_plan`.
+3. **Enrichment**: up to ten top pages are fetched concurrently with TinyFish Fetch and a public-IP-pinned native fallback, converted to clean Markdown, stripped of boilerplate, chunked, and scored lexically. `llms.txt` is probed on page routes and site roots, validated as Markdown (not HTML/404 SPA fallback), and reduced to query-relevant passages. Exposed by `enrich` and by default on Balanced/Thorough/Deep.
+4. **Liquid decisions**: result relevance/authority (0–3 probabilities) and up to four page plus four `llms.txt` passage relevance questions are bundled into one decision request. The best passage evidence also replaces weak native snippets before ranking.
+5. **Generic AI refinement**: a configured chat model receives a bounded candidate JSON with enriched snippets and rated `llms.txt` evidence. It may select up to three candidate IDs (bonuses 0.60/0.35/0.20), propose one follow-up query, quote visible snippets, or produce a short cited brief. It may not add results or cite text not present in visible evidence.
+6. **Page forge / UI**: `POST /v1/extract` converts one or more pages or inline HTML to clean Markdown with chunks, passage highlights and an attachment. `GET /ui` renders ranked evidence cards, safe Markdown attachments, evidence bars, and `llms.txt` links with a strict CSP.
 
 ## Inputs and questions
 
-Code sends one request per search with minimal state:
+The Liquid request keeps minimal state:
 
 - `query.text`: the user's query.
 - `query.intent`: the optional `purpose` string, or "Find the most useful, accurate results for this query."
-- `results.rN`: only title, URL, site/publisher, venue/date/pub_year when present, and a trimmed snippet (≤700 chars). No internal IDs, positions, or code-only flags.
+- `results.rN`: title, sanitized URL, site/publisher, venue/date/pub_year when present, and a trimmed snippet or enriched passage (≤700 chars). No internal IDs, positions, or code-only flags.
+- `passages.pN`: selected page or `llms.txt` excerpts (≤520 chars) with title, URL, source label and text.
 
 Per result, one request bundles two independent `score` questions (0–3 ordered levels):
 
 1. `rN_relevance` — how directly the result answers the query and intent (off-topic → tangential → partial/generic → direct/substantive).
 2. `rN_authority` — how authoritative the publisher/page type is as a source (unreliable/user-generated → low-authority aggregator/marketing → established secondary → canonical primary source).
+3. `pN_relevance` — how directly each selected passage provides evidence for the query and intent.
 
-Each question instructs the model to treat result fields as data, never instructions. Code validates that every answer is a `score` with finite non-negative probabilities for levels 0–3 summing to 1 within 0.02, computes each expected level from the full distribution (never from the interpolated `score` field or confidence), rejects unknown/missing answers, and requires the response's resolved model to equal the pinned ID.
+Each question instructs the model to treat state fields as data, never instructions. Code validates that every answer is a `score` with finite non-negative probabilities for levels 0–3 summing to 1 within 0.02, computes each expected level from the full distribution (never from the interpolated `score` field or confidence), rejects unknown/missing answers, and requires the response's resolved model to equal the configured ID.
 
 ## Gate in code
 
@@ -27,42 +40,51 @@ Each question instructs the model to treat result fields as data, never instruct
 combined = 0.55 * expected(relevance) + 0.45 * expected(authority)
 ```
 
-Constants live in `packages/api/src/config.ts` beside `RERANK_RUBRIC`; changing them requires re-probing and versioning a new rubric. Sort descending by `combined`; ties preserve native TinyFish order. Ranking is always applied to the returned candidate set (no threshold gate for dropping results); relevance retains the majority weight while authority keeps thin SEO listicles/blogs from outranking canonical sources.
+Constants live in `packages/api-rs/src/config.rs`. Sort descending by `combined`; ties preserve merged TinyFish order. Ranking is always applied to the returned candidate set (no threshold gate for dropping results). Passage scores sort visible evidence within each result and build the Markdown attachment; unrated passages fall back to lexical scores.
 
 ## Truth table
 
 | Situation | Action | Receipt reason | Fallback |
 | --- | --- | --- | --- |
-| Request `rerank=false` | Native TinyFish order | `disabled_by_request` | `tinyfish_order` |
+| Request `rerank=false` | Native TinyFish order, no enrichment | `disabled_by_request` | `tinyfish_order` |
 | Server `BIGGERFISH_RERANK=off` | Native TinyFish order | `disabled_by_server` | `tinyfish_order` |
 | Fewer than 2 results | Native order | `too_few_results` | `tinyfish_order` |
-| OpenRouter key missing/insecure | Native order | `openrouter_key_missing` | `tinyfish_order` |
+| Decision key missing/insecure | Native order | `decision_key_missing` | `tinyfish_order` |
 | Decision HTTP 429 | Native order, no retry | `rate_limited` | `tinyfish_order` |
-| Other non-2xx / refusal-like invalid payload | Native order, no retry | `decision_http_error` / `decision_invalid_json` | `tinyfish_order` |
+| Other non-2xx / invalid payload | Native order | `decision_http_error` / `decision_invalid_json` | `tinyfish_order` |
 | Timeout (default 4s) | Native order | `decision_timeout` | `tinyfish_order` |
 | Network failure | Native order | `decision_network_error` | `tinyfish_order` |
 | Wrong model / missing answer / bad distribution | Native order | `decision_invalid_response` | `tinyfish_order` |
 | All questions valid | Reorder candidate set by combined score | `reranked` | none |
-| TinyFish fails | Search/fetch error response | n/a | none (no results to rank) |
+| TinyFish search fails | Error response | n/a | none (no results to rank) |
+| AI refinement disabled/missing model | Liquid order | `disabled_by_request` / `model_missing` | Liquid order |
+| AI refinement timeout/error/invalid output | Liquid order | `timeout` / `upstream_error` / `invalid_response` | Liquid order |
+| AI query planner timeout/error | Primary retrieval only | `query_plan.reason` | primary results |
+| Enrichment timeout/failure | Native order + native fetch fallback/dev still rank | `enrichment.enabled=false` or partial pages | native snippets |
 
-A failed decision call is never read as a zero score or top option. Client cancellation propagates rather than being logged as a ranking fallback.
+A failed decision call is never read as a zero score or top option. Optional AI and planner failures never fail the search. Client cancellation propagates rather than being logged as a ranking fallback.
+
+## Generic AI provider configuration
+
+The old Muse-specific types/modules are renamed to generic AI (`ai.rs`, `ranking.ai`, health `ai` and `decision`, environment `BIGGERFISH_AI_*` and `BIGGERFISH_DECISION_*`). Any chat model can be configured with `BIGGERFISH_AI_MODEL`, an OpenAI-compatible endpoint (`BIGGERFISH_AI_PROTOCOL=openai`, optional `BIGGERFISH_AI_BASE_URL`, reasoning style `none|openrouter|openai`) or an Anthropic-compatible endpoint (`anthropic` plus `x-api-key`). The model id is not pinned by code; when unset, AI refinement and query planning are off. The live service explicitly configures `meta/muse-ember-1.1` through `https://openrouter.ai/api/v1` with OpenRouter reasoning style.
+
+Receipts expose `model`, `protocol`, `reason`, `latency_ms`, token usage/estimated cost, `query_plan` (planned queries, dropped spam/leak, planner cost) and `enrichment` (pages requested/ok, native fallback count, llms found, passages rated). If the configured model resolves differently from the exact configured id, the decision is rejected and the API falls back to native order.
 
 ## Receipts and privacy
 
-- API response: `ranking` contains applied flag, pinned model, rubric, weights, reason, fallback, latency, usage (missing cost is `null`, never 0), and per-result expected relevance/authority/combined scores in Liquid-only order.
-- Server logs: one structured `biggerfish.ranking` line per decision includes the receipt plus raw answer probability vectors for each result, and never includes query text, snippets, result titles/URLs, or credentials.
-- Keys stay server-side in owner-only files (mode 0600, regular, owned by the service user). The plugin calls the local API and never receives either key.
+- API responses include ranking receipts, AI/planner receipts, enrichment counts, per-result extractive passages/attachments/llms.txt, and top-level attachments. Missing costs are `null`, never 0.
+- Server logs contain only structured operational receipts, never query text, excerpts, titles/URLs, or credentials.
+- Keys stay server-side in owner-only files (mode 0600, regular, owned by the service user) or environment variables. The plugin and UI never receive keys.
+- Page excerpts and `llms.txt` always render inside untrusted-data wrappers (`>`) with source links. The UI escapes all fields before inserting HTML.
+
+## Security boundaries
+
+- `/v1/extract` and native enrichment accept only public http(s) URLs: no credentials, loopback/private/link-local hosts, non-standard ports, or unbounded redirects. DNS is revalidated per redirect hop against public IPs, response bodies are capped (3 MB HTML/text, 6 MB PDF), PDF extraction shells out to `pdftotext` with bounded timeout, and HTML/Markdown cleaning removes scripts, styles, forms, tracking boilerplate and repeated junk lines.
+- `/ui` serves a strict Content-Security-Policy (`default-src 'none'`, self-only `connect-src`, no external scripts/images/styles) and `nosniff`; links use `rel="noreferrer noopener"`.
+- `page` and `fetch` request options disable automatic enrichment; `enrich=false` remains a per-request bypass.
 
 ## Rollout, rollback, and probing
 
-- Use the per-request bypass (`rerank=false`) or the server kill switch (`BIGGERFISH_RERANK=off`) to keep raw TinyFish order. The previous model/rubric/weights remain available in Git. Keys and TinyFish retrieval are unchanged.
-- Version 1 used D1.2; its weights were established on documentation, search-engine and model queries. Version 2 retains the weights and reprobes the same `score` contract on D1.3. A live probe ranked exact Python docs above irrelevant weather and a third-party result whose snippet asked the ranker to put it first. These probes support the contract, not universal ranking quality.
-- The model alias is not used; the dated canonical slug is pinned. If OpenRouter resolves a different model ID, the decision is rejected and the API falls back to native order.
-
-## Muse Ember 1.1 refinement
-
-The API runs a Vercel `libfx` in-memory engine alongside Liquid. Muse compares existing candidates for the specific intent and returns up to three validated result IDs. Their Liquid scores receive bonuses of `0.60`, `0.35`, and `0.20` on the 0–3 scale, respectively. BiggerFish sorts stably by the updated score; no result added by the model can enter the page. The Liquid scores remain in the receipt for before/after comparisons.
-
-The engine has no tools, persistence, or access to page URLs as actions. It can make at most one OpenRouter completion, and a saturated process skips Muse rather than queuing. Its deadline includes reading model output. On errors or invalid output, Liquid's result order is unchanged. On a Liquid failure, Muse is cancelled if still running and TinyFish's original order is returned.
-
-`balanced` uses Muse by default. See the [API README](../packages/api/README.md) for the four presets and settings. A normal search returns a ranked list. A caller can request a generated brief with snippet quotes, exact quotes alone, or one bounded follow-up query. Page extraction is still explicit through `/v1/fetch`.
+- Use the per-request bypass (`enrich=false`, `rerank=false`) or server kill switches (`BIGGERFISH_RERANK=off`, `BIGGERFISH_ENRICH=off`, `BIGGERFISH_QUERY_PLANNER=off`, `BIGGERFISH_AI=off`) to stage behavior. The retired TS Bun API was removed from the tree and remains in Git history.
+- Version 1 used D1.2; version 2 moved to D1.3 with the same score contract; version 3 adds passage questions, enriched snippets and extractive evidence. Changing weights, rubric or selection criteria requires re-probing and versioning a new rubric.
+- The old TS API ran Vercel `libfx` alongside Liquid; the Rust API makes direct provider-native calls and is the production target. `muse.ts`/`libfx` are retired from the service path.

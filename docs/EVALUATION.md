@@ -1,5 +1,7 @@
 # BiggerFish search evaluation
 
+> Historical baseline from the pre-Rust TS service (December 19, 2026). Current Rust architecture and paired answer results are in [SEARCH-RD.md](SEARCH-RD.md).
+
 Measured December 19, 2026 (local time) against the BiggerFish Linux service. The final model pair was `liquid/d1.3-20261210` and `meta/muse-ember-1.1`.
 
 Read the [PDF report](SEARCH-REPORT.pdf) for presets, worked examples, cost, and the Artificial Analysis Search Index. The [HTML source](SEARCH-REPORT.html) can be printed at US Letter size. The [follow-up R&D report](SEARCH-RD.md) covers Exa, Firecrawl, OpenAI native, and the downstream answer comparison.

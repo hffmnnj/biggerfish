@@ -1,12 +1,12 @@
 {
-  "run_date_local": "2026-12-19",
+  "run_date_local": "2026-12-20",
   "official_aa": false,
-  "baseline_revision": "008604a436c5c766bb4ebb005a07b4621f66a82f",
-  "frozen_candidate_source_manifest_sha256": "ea481898a45502c2b4971b95c36b38b08812456702b5525c82aa0d1110bb04f9",
-  "paired_fixture_file_sha256": "0a351d92b84d63ceea38106e74a8a487f1b0140b1cbe0f4888014bae314e72b9",
+  "baseline_revision": "a0af182e5a07b33cfe9031d64e49b5365d4b7707",
+  "frozen_candidate_source_manifest_sha256": "1bd4f77e21e2ccf0ecb75aba38b6a8218f969e2895b9a03f361ab36cac5a75fe",
+  "paired_fixture_file_sha256": "67f0962ba1a36ccf3bc4c139b16a4129b3804bd7c99cb826a8ebd4e0abb8d006",
   "model": {
     "search_judgment": "liquid/d1.3-20261210",
-    "search_generation": "meta/muse-ember-1.1",
+    "search_generation": "meta/muse-ember-1.1 on OpenRouter (configurable OpenAI/Anthropic-compatible model)",
     "reader_and_grader": "openai/gpt-5.6-luna",
     "reader_reasoning_effort": "medium"
   },
@@ -50,6 +50,299 @@
     }
   },
   "paired_answers": {
+    "fixtures": {
+      "deepsearchqa": 20,
+      "browsecomp": 12
+    },
+    "product_run_utc": "2026-12-20T04:19:33.644Z",
+    "comparator_run_utc": "2026-12-20T04:19:33.644Z",
+    "budgets": {
+      "searches": 3,
+      "fetches": 2,
+      "turns": 6,
+      "concurrency": 4,
+      "firecrawl_min_start_interval_ms": 7500,
+      "tinyfish_min_start_interval_ms": 5000,
+      "exhaustion": "tool error without execution; final reader turn has tools disabled"
+    },
+    "arms": [
+      {
+        "arm": "tinyfish",
+        "comparable_provider_swap": true,
+        "quality": {
+          "deepsearchqa": {
+            "n": 20,
+            "score": 0.88,
+            "graded": 20,
+            "exact": 15,
+            "partial": 10,
+            "failed": 0
+          },
+          "browsecomp": {
+            "n": 12,
+            "score": 0.416667,
+            "graded": 12,
+            "exact": 5,
+            "partial": 6,
+            "failed": 0
+          }
+        },
+        "search_call_ms": {
+          "count": 85,
+          "p50": 1567.0,
+          "p95": 4923.799999999998
+        },
+        "failures": {},
+        "public_fetch": {
+          "used": 40,
+          "ok": 17
+        },
+        "reported_cost": {
+          "search_and_reader_observed_usd": 0.11188423,
+          "judge_shared_usd": 0.0082346,
+          "planner_estimated_usd": 0,
+          "ai_refiner_estimated_usd": 0
+        },
+        "query_plan": {},
+        "enrichment": {}
+      },
+      {
+        "arm": "candidate",
+        "comparable_provider_swap": true,
+        "quality": {
+          "deepsearchqa": {
+            "n": 20,
+            "score": 0.855,
+            "graded": 20,
+            "exact": 15,
+            "partial": 8,
+            "failed": 0
+          },
+          "browsecomp": {
+            "n": 12,
+            "score": 0.666667,
+            "graded": 12,
+            "exact": 8,
+            "partial": 4,
+            "failed": 0
+          }
+        },
+        "search_call_ms": {
+          "count": 79,
+          "p50": 12387.0,
+          "p95": 19302.5
+        },
+        "failures": {},
+        "public_fetch": {
+          "used": 25,
+          "ok": 11
+        },
+        "reported_cost": {
+          "search_and_reader_observed_usd": 0.23382158,
+          "judge_shared_usd": 0.0077956,
+          "planner_estimated_usd": 0.005664024,
+          "ai_refiner_estimated_usd": 0.009699228
+        },
+        "query_plan": {
+          "planned_searches": 54,
+          "dropped_spam": 43,
+          "dropped_leak": 108
+        },
+        "enrichment": {
+          "searches": 79,
+          "pages_requested": 785,
+          "pages_ok": 500,
+          "native_fallback_pages": 146,
+          "llms_found": 25,
+          "passages_rated": 301,
+          "sum_latency": 546534
+        }
+      }
+    ],
+    "note": "2026-12-20 paired provider-swap run of TinyFish Web vs BiggerFish Rust Balanced (enrichment + query planner + generic AI refiner), same reader/judge and budgets; common fetch upgraded for redirects/PDF; benchmark leakage filters applied to both arms. Exa, Firecrawl and OpenAI-native comparator rows are from the historical 2026-12-19 run and were not rerun."
+  },
+  "browsecomp_budget_sensitivity": {
+    "run_utc": "2026-12-20T02:27:32.581Z",
+    "repeated_primary_browsecomp_fixtures": 12,
+    "budgets_before": {
+      "searches": 3,
+      "fetches": 2,
+      "turns": 6
+    },
+    "budgets_after": {
+      "searches": 5,
+      "fetches": 2,
+      "turns": 9
+    },
+    "tinyfish_min_start_interval_ms": 4000,
+    "search_calls_before": 104,
+    "search_calls_after": 178,
+    "search_errors_after": 0,
+    "public_fetch_before": {
+      "used": 43,
+      "ok": 5
+    },
+    "public_fetch_after": {
+      "used": 54,
+      "ok": 8
+    },
+    "arms": [
+      {
+        "arm": "tinyfish",
+        "exact_before": 7,
+        "exact_after": 4,
+        "task_wall_p50_ms_including_queue_before": 48581.5,
+        "task_wall_p50_ms_including_queue_after": 103604,
+        "after_vs_before": {
+          "wins": 0,
+          "losses": 3,
+          "ties": 9
+        }
+      },
+      {
+        "arm": "biggerfish",
+        "exact_before": 6,
+        "exact_after": 5,
+        "task_wall_p50_ms_including_queue_before": 53154.5,
+        "task_wall_p50_ms_including_queue_after": 74262.5,
+        "after_vs_before": {
+          "wins": 1,
+          "losses": 2,
+          "ties": 9
+        }
+      },
+      {
+        "arm": "candidate",
+        "exact_before": 6,
+        "exact_after": 6,
+        "task_wall_p50_ms_including_queue_before": 44870,
+        "task_wall_p50_ms_including_queue_after": 96296,
+        "after_vs_before": {
+          "wins": 2,
+          "losses": 2,
+          "ties": 8
+        },
+        "failure_after": {
+          "judge_invalid_json": 1
+        }
+      }
+    ],
+    "candidate_vs_tinyfish_before": {
+      "wins": 1,
+      "losses": 2,
+      "ties": 9
+    },
+    "candidate_vs_tinyfish_after": {
+      "wins": 2,
+      "losses": 0,
+      "ties": 10
+    },
+    "included_in_primary_aa_estimate": false
+  },
+  "conditional_aa": {
+    "anchor_tinyfish_web": 71.167,
+    "assumptions": [
+      "The local paired public-component changes transfer to AA",
+      "Zero change on AA's private Omniscience component",
+      "Conditional arithmetic on the 2026-12-20 fixture sample; not an official ranking"
+    ],
+    "scenario_aa_point_estimates": [
+      {
+        "arm": "rust_candidate_balanced_enriched",
+        "estimate": 78.667,
+        "dsqa_delta": -2.5,
+        "dsqa_conditional_interval": [
+          -14.1667,
+          5.8333
+        ],
+        "browsecomp_delta": 25,
+        "browsecomp_conditional_interval": [
+          0,
+          50.0
+        ]
+      }
+    ],
+    "historical_2026_12_19": {
+      "anchor_tinyfish_web": 71.167,
+      "assumptions": [
+        "The local paired public-component changes transfer to AA",
+        "Zero change on AA's private Omniscience component"
+      ],
+      "scenario_aa_point_estimates": [
+        {
+          "arm": "candidate",
+          "estimate": 68.994486,
+          "dsqa_delta": 1.815789,
+          "dsqa_conditional_interval": [
+            -13.868421,
+            16.964912
+          ],
+          "browsecomp_delta": -8.333333,
+          "browsecomp_conditional_interval": [
+            -33.333333,
+            16.666667
+          ]
+        },
+        {
+          "arm": "biggerfish",
+          "estimate": 67.605597,
+          "dsqa_delta": -2.350877,
+          "dsqa_conditional_interval": [
+            -14.017544,
+            5.982456
+          ],
+          "browsecomp_delta": -8.333333,
+          "browsecomp_conditional_interval": [
+            -25,
+            0
+          ]
+        }
+      ]
+    }
+  },
+  "paper_search_2026": {
+    "titles": 4,
+    "aspect_queries": 4,
+    "papers": 4,
+    "arms": [
+      {
+        "arm": "exa",
+        "title_hit_at_1": 4,
+        "aspect_hit_at_1": 4,
+        "paper_rows": 80,
+        "rows_with_2026_metadata": 80
+      },
+      {
+        "arm": "firecrawl-web",
+        "title_hit_at_1": 1,
+        "aspect_hit_at_1": 0,
+        "paper_rows": 80,
+        "rows_with_2026_metadata": 0
+      },
+      {
+        "arm": "firecrawl-index",
+        "title_hit_at_1": 3,
+        "aspect_hit_at_1": 3,
+        "paper_rows": 80,
+        "rows_with_2026_metadata": 80
+      },
+      {
+        "arm": "biggerfish",
+        "title_hit_at_1": 4,
+        "aspect_hit_at_1": 3,
+        "paper_rows": 41,
+        "rows_with_2026_metadata": 41
+      }
+    ],
+    "full_abstract_replay": {
+      "questions": 4,
+      "snippet_ready_verified": 2,
+      "publisher_abstract_ready_verified": 4,
+      "automatic_page_fetch_added": false
+    }
+  },
+  "rust_candidate_revision": "a0af182e5a07b33cfe9031d64e49b5365d4b7707",
+  "historical_paired_answers_2026_12_19": {
     "fixtures": {
       "deepsearchqa": 20,
       "browsecomp": 12
@@ -340,125 +633,5 @@
       }
     ],
     "unpaced_tinyfish_429s_excluded": 36
-  },
-  "browsecomp_budget_sensitivity": {
-    "run_utc": "2026-12-20T02:27:32.581Z",
-    "repeated_primary_browsecomp_fixtures": 12,
-    "budgets_before": { "searches": 3, "fetches": 2, "turns": 6 },
-    "budgets_after": { "searches": 5, "fetches": 2, "turns": 9 },
-    "tinyfish_min_start_interval_ms": 4000,
-    "search_calls_before": 104,
-    "search_calls_after": 178,
-    "search_errors_after": 0,
-    "public_fetch_before": { "used": 43, "ok": 5 },
-    "public_fetch_after": { "used": 54, "ok": 8 },
-    "arms": [
-      {
-        "arm": "tinyfish",
-        "exact_before": 7,
-        "exact_after": 4,
-        "task_wall_p50_ms_including_queue_before": 48581.5,
-        "task_wall_p50_ms_including_queue_after": 103604,
-        "after_vs_before": { "wins": 0, "losses": 3, "ties": 9 }
-      },
-      {
-        "arm": "biggerfish",
-        "exact_before": 6,
-        "exact_after": 5,
-        "task_wall_p50_ms_including_queue_before": 53154.5,
-        "task_wall_p50_ms_including_queue_after": 74262.5,
-        "after_vs_before": { "wins": 1, "losses": 2, "ties": 9 }
-      },
-      {
-        "arm": "candidate",
-        "exact_before": 6,
-        "exact_after": 6,
-        "task_wall_p50_ms_including_queue_before": 44870,
-        "task_wall_p50_ms_including_queue_after": 96296,
-        "after_vs_before": { "wins": 2, "losses": 2, "ties": 8 },
-        "failure_after": { "judge_invalid_json": 1 }
-      }
-    ],
-    "candidate_vs_tinyfish_before": { "wins": 1, "losses": 2, "ties": 9 },
-    "candidate_vs_tinyfish_after": { "wins": 2, "losses": 0, "ties": 10 },
-    "included_in_primary_aa_estimate": false
-  },
-  "conditional_aa": {
-    "anchor_tinyfish_web": 71.167,
-    "assumptions": [
-      "The local paired public-component changes transfer to AA",
-      "Zero change on AA's private Omniscience component"
-    ],
-    "scenario_aa_point_estimates": [
-      {
-        "arm": "candidate",
-        "estimate": 68.994486,
-        "dsqa_delta": 1.815789,
-        "dsqa_conditional_interval": [
-          -13.868421,
-          16.964912
-        ],
-        "browsecomp_delta": -8.333333,
-        "browsecomp_conditional_interval": [
-          -33.333333,
-          16.666667
-        ]
-      },
-      {
-        "arm": "biggerfish",
-        "estimate": 67.605597,
-        "dsqa_delta": -2.350877,
-        "dsqa_conditional_interval": [
-          -14.017544,
-          5.982456
-        ],
-        "browsecomp_delta": -8.333333,
-        "browsecomp_conditional_interval": [
-          -25,
-          0
-        ]
-      }
-    ]
-  },
-  "paper_search_2026": {
-    "titles": 4,
-    "aspect_queries": 4,
-    "papers": 4,
-    "arms": [
-      {
-        "arm": "exa",
-        "title_hit_at_1": 4,
-        "aspect_hit_at_1": 4,
-        "paper_rows": 80,
-        "rows_with_2026_metadata": 80
-      },
-      {
-        "arm": "firecrawl-web",
-        "title_hit_at_1": 1,
-        "aspect_hit_at_1": 0,
-        "paper_rows": 80,
-        "rows_with_2026_metadata": 0
-      },
-      {
-        "arm": "firecrawl-index",
-        "title_hit_at_1": 3,
-        "aspect_hit_at_1": 3,
-        "paper_rows": 80,
-        "rows_with_2026_metadata": 80
-      },
-      {
-        "arm": "biggerfish",
-        "title_hit_at_1": 4,
-        "aspect_hit_at_1": 3,
-        "paper_rows": 41,
-        "rows_with_2026_metadata": 41
-      }
-    ],
-    "full_abstract_replay": {
-      "questions": 4,
-      "snippet_ready_verified": 2,
-      "publisher_abstract_ready_verified": 4,
-      "automatic_page_fetch_added": false
-    }
   }
 }
