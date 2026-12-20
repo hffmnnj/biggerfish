@@ -1,10 +1,34 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
-import { MODEL_ID, MUSE_MODEL_ID } from "../packages/api/src/config.ts";
-import { DEFAULT_SEARCH_PROFILE, isSearchProfile } from "../packages/api/src/presets.ts";
-import type { RankingReceipt } from "../packages/api/src/rerank.ts";
-import type { MuseReceipt } from "../packages/api/src/muse.ts";
 import { EVAL_CASES, type EvalCase, type TargetMatcher } from "./eval-search-cases.ts";
+
+const DEFAULT_SEARCH_PROFILE = process.env.BIGGERFISH_SEARCH_PROFILE || "balanced";
+const DECISION_MODEL = process.env.BIGGERFISH_DECISION_MODEL || "liquid/d1.3-20261210";
+const AI_MODEL = process.env.BIGGERFISH_AI_MODEL || null;
+const PROFILES = new Set(["fast", "balanced", "thorough", "deep"]);
+const isSearchProfile = (value: string) => PROFILES.has(value);
+
+type RankingReceipt = {
+  applied: boolean;
+  reason: string;
+  fallback: string | null;
+  model: string;
+  latency_ms: number;
+  usage: { input_tokens?: number | null; output_tokens?: number | null; cost?: number | null };
+  scores?: { original_position: number }[];
+  profile: string;
+  ai?: AiReceipt;
+  query_plan?: Record<string, unknown>;
+  enrichment?: Record<string, unknown>;
+};
+type AiReceipt = {
+  model: string;
+  protocol: string;
+  reason: string;
+  applied: boolean;
+  latency_ms: number;
+  usage: { input_tokens?: number | null; output_tokens?: number | null; estimated_cost_usd?: number | null };
+};
 
 const { values } = parseArgs({ options: {
   base: { type: "string", default: process.env.BIGGERFISH_URL || "http://127.0.0.1:4137" },
@@ -32,7 +56,7 @@ if (!/^https?:$/.test(endpoint.protocol) || endpoint.username || endpoint.passwo
 type Result = { original_position: number; position: number; url: string };
 type SearchResponse = {
   results: Result[];
-  ranking: RankingReceipt & { profile: string; muse: MuseReceipt };
+  ranking: RankingReceipt;
 };
 
 function normalized(raw: string) {
@@ -60,8 +84,9 @@ async function evaluate(item: EvalCase) {
   if (!response.ok) throw new Error(`${item.id}: HTTP ${response.status}`);
   const { results, ranking } = await response.json() as SearchResponse;
   const wall_ms = Math.round(performance.now() - start);
-  if (ranking?.model !== MODEL_ID || ranking.muse?.model !== MUSE_MODEL_ID || ranking.profile !== profile) {
-    throw new Error(`${item.id}: response does not match the expected model pair and profile`);
+  if (ranking?.model !== DECISION_MODEL || ranking.profile !== profile ||
+      (AI_MODEL && profile !== "fast" && ranking.ai?.model && ranking.ai.model !== AI_MODEL)) {
+    throw new Error(`${item.id}: response does not match the expected decision model, AI model and profile`);
   }
   const native = [...results].sort((a, b) => a.original_position - b.original_position);
   if (native.some((result, index) => result.original_position !== index + 1 || typeof result.url !== "string") ||
@@ -77,8 +102,10 @@ async function evaluate(item: EvalCase) {
     candidate_count: results.length,
     ranks: { tinyfish: targetRank(native, target), liquid: targetRank(liquid, target), returned: targetRank(results, target) },
     wall_ms,
-    liquid: { reason: ranking.reason, latency_ms: ranking.latency_ms, cost_usd: ranking.usage.cost },
-    muse: ranking.muse,
+    liquid: { reason: ranking.reason, latency_ms: ranking.latency_ms, cost_usd: ranking.usage.cost ?? null },
+    ai: ranking.ai ?? null,
+    query_plan: ranking.query_plan ?? null,
+    enrichment: ranking.enrichment ?? null,
   };
 }
 type Row = Awaited<ReturnType<typeof evaluate>>;
@@ -113,16 +140,17 @@ function cost(values: (number | null)[]) {
   return { known: known.length, unknown: values.length - known.length, sum_usd: sum, mean_usd: known.length ? sum / known.length : null };
 }
 const summary = {
-  generated_at: new Date().toISOString(), profile, models: { liquid: MODEL_ID, muse: MUSE_MODEL_ID }, n: rows.length,
+  generated_at: new Date().toISOString(), profile, models: { liquid: DECISION_MODEL, ai: AI_MODEL ?? rows.find(row => row.ai?.model)?.ai?.model ?? null }, n: rows.length,
   candidate_pool_hits: rows.filter(row => row.ranks.tinyfish !== null).length,
   metrics: { tinyfish: metrics("tinyfish"), liquid: metrics("liquid"), returned: metrics("returned") },
-  muse_outcomes: rows.reduce<Record<string, number>>((outcomes, row) => {
-    outcomes[row.muse.reason] = (outcomes[row.muse.reason] ?? 0) + 1;
+  ai_outcomes: rows.reduce<Record<string, number>>((outcomes, row) => {
+    const reason = row.ai?.reason ?? "not_returned";
+    outcomes[reason] = (outcomes[reason] ?? 0) + 1;
     return outcomes;
   }, {}),
-  latency: { wall: timings(rows.map(row => row.wall_ms)), liquid: timings(rows.map(row => row.liquid.latency_ms)), muse: timings(rows.map(row => row.muse.latency_ms)) },
+  latency: { wall: timings(rows.map(row => row.wall_ms)), liquid: timings(rows.map(row => row.liquid.latency_ms)), ai: timings(rows.map(row => row.ai?.latency_ms ?? 0)) },
   liquid_cost: cost(rows.map(row => row.liquid.cost_usd)),
-  muse_catalog_estimate: cost(rows.map(row => profile === "fast" ? 0 : row.muse.usage.estimated_cost_usd)),
+  ai_catalog_estimate: cost(rows.map(row => profile === "fast" ? 0 : row.ai?.usage.estimated_cost_usd ?? null)),
 };
 if (values.json) await Bun.write(values.json, JSON.stringify({ ...summary, cases: rows }, null, 2) + "\n");
 console.log(JSON.stringify(summary, null, 2));

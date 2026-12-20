@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { BiggerfishClient, BiggerfishError } from "../src/client.ts";
 import type { PluginConfig } from "../src/config.ts";
+import { searchOutput } from "../src/format.ts";
 
 const config: PluginConfig = {
   apiUrl: "http://127.0.0.1:4137",
@@ -65,6 +66,35 @@ describe("BiggerfishClient.search", () => {
     expect(response.results[0]).toMatchObject({ position: 1, original_position: 3, url: "https://docs.example/" });
   });
 
+  test("passes evidence and follow-up controls through to tool output without internal fields", async () => {
+    const row = { ...apiSearch.results[0]!, original_position: undefined, followup_position: 2 };
+    const proof = { position: 1, url: row.url, quote: "Details", source: "search_snippet" } as const;
+    const client = new BiggerfishClient(config, (async (url: Parameters<typeof fetch>[0]) => {
+      const params = new URL(String(url)).searchParams;
+      expect(params.get("followup")).toBe("false");
+      expect(params.get("evidence")).toBe("true");
+      expect(params.get("answer")).toBe("true");
+      expect(params.get("verify_answer")).toBe("true");
+      return jsonResponse({
+        ...apiSearch, results: [row],
+        evidence: [{ ...proof, quote: "Invented" }, { ...proof, position: 9 }, { ...proof, hidden: 1 }],
+        answer: { status: "ready", basis: "initial_search_snippets", verification: "liquid_support", parts: [{ text: "Here are the details.", citation: { ...proof, hidden: 2 } }] },
+        ranking: {
+          ...apiSearch.ranking,
+          followup: { reason: "added", attempted: true, added: 1, latency_ms: 110, query: "internal query", decision_cost_usd: 1 },
+        },
+      });
+    }) as unknown as typeof fetch);
+    const output = searchOutput(await client.search({ query: "test query", followup: false, evidence: true, answer: true, verify_answer: true }));
+    expect(output.followup).toEqual({ reason: "added", attempted: true, added: 1 });
+    expect(output.evidence).toEqual([proof]);
+    expect(output.answer).toEqual({
+      status: "ready", basis: "initial_search_snippets", verification: "liquid_support", parts: [{ text: "Here are the details.", citation: proof }],
+    });
+    expect(output.results[0]).toHaveProperty("followup_position", 2);
+    expect(output.results[0]).not.toHaveProperty("original_position");
+  });
+
   test("maps API errors, retry hints and malformed responses", async () => {
     const limited = new BiggerfishClient(config, (async () => jsonResponse(
       { error: { code: "tinyfish_rate_limited", message: "Too many searches" } },
@@ -109,6 +139,22 @@ describe("BiggerfishClient.search", () => {
     controller.abort();
     const cancelled = new BiggerfishClient(config, (async () => jsonResponse(apiSearch)) as unknown as typeof fetch);
     await expect(cancelled.search({ query: "x" }, controller.signal)).rejects.toMatchObject({ code: "aborted" });
+  });
+
+  test("keeps timeout and cancellation active while the body is streaming", async () => {
+    const slow = new BiggerfishClient({ ...config, searchTimeoutMs: 25 }, (async (_: unknown, init?: RequestInit) => {
+      return new Response(new ReadableStream({
+        start(controller) {
+          init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason), { once: true });
+          controller.enqueue(new TextEncoder().encode('{"results":'));
+        },
+      }));
+    }) as unknown as typeof fetch);
+    await expect(slow.search({ query: "x" })).rejects.toMatchObject({ code: "timeout" });
+    const caller = new AbortController();
+    const request = slow.search({ query: "x" }, caller.signal);
+    caller.abort();
+    await expect(request).rejects.toMatchObject({ code: "aborted" });
   });
 });
 

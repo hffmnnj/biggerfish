@@ -1,8 +1,10 @@
 # BiggerFish search evaluation
 
+> Historical baseline from the pre-Rust TS service (December 19, 2026). Current Rust architecture and paired answer results are in [SEARCH-RD.md](SEARCH-RD.md).
+
 Measured December 19, 2026 (local time) against the BiggerFish Linux service. The final model pair was `liquid/d1.3-20261210` and `meta/muse-ember-1.1`.
 
-Read the [five-page PDF report](SEARCH-REPORT.pdf) for presets, worked examples, cost, and the Artificial Analysis Search Index. The [HTML source](SEARCH-REPORT.html) can be printed at US Letter size.
+Read the [PDF report](SEARCH-REPORT.pdf) for presets, worked examples, cost, and the Artificial Analysis Search Index. The [HTML source](SEARCH-REPORT.html) can be printed at US Letter size. The [follow-up R&D report](SEARCH-RD.md) covers Exa, Firecrawl, OpenAI native, and the downstream answer comparison.
 
 ## Balanced: paired retrieval evaluation
 
@@ -52,4 +54,4 @@ bun scripts/eval-search.ts --profile deep --limit 6
 
 ## Interpretation
 
-The AA Search Index measures downstream answer quality across DeepSearchQA F1, BrowseComp accuracy, and AA-Omniscience accuracy with a fixed reader, not the retrieval metrics above. AA's measured upstream TinyFish (web) result of 71.17 is a starting point for a planning estimate of **about 71/100** for BiggerFish, assuming no answer-score lift from reordering. The actual score and uplift are unknown. Sources: [AA methodology](https://artificialanalysis.ai/methodology/search-api) and [leaderboard](https://artificialanalysis.ai/agents/search-api).
+The AA Search Index measures downstream answer quality across DeepSearchQA F1, BrowseComp accuracy, and AA-Omniscience accuracy with a fixed reader. The retrieval metrics above cannot be converted to AA points. See the [paired answer study](SEARCH-RD.md) for a conditional comparison anchored to AA's measured TinyFish Web score of 71.17. Sources: [AA methodology](https://artificialanalysis.ai/methodology/search-api) and [leaderboard](https://artificialanalysis.ai/agents/search-api).

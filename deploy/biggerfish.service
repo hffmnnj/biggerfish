@@ -1,13 +1,22 @@
 [Unit]
-Description=BiggerFish search API (TinyFish, Liquid D1.3 and Muse Ember 1.1)
+Description=BiggerFish search API (Rust: TinyFish, Liquid D1.3, configurable AI refiner)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/Documents/biggerfish/packages/api
+WorkingDirectory=%h/Documents/biggerfish/packages/api-rs
 Environment=OPENCODE_CONFIG_DIR=%h/.config/opencode-v2
-ExecStart=%h/.bun/bin/bun run src/server.ts
+Environment=BIGGERFISH_PORT=4137
+Environment=BIGGERFISH_AI_PROTOCOL=openai
+Environment=BIGGERFISH_AI_BASE_URL=https://openrouter.ai/api/v1
+Environment=BIGGERFISH_AI_MODEL=meta/muse-ember-1.1
+Environment=BIGGERFISH_AI_REASONING_STYLE=openrouter
+Environment=BIGGERFISH_AI_PROVIDER_ONLY=Meta
+Environment=BIGGERFISH_AI_INPUT_USD_PER_M=0.07
+Environment=BIGGERFISH_AI_CACHED_INPUT_USD_PER_M=0.002
+Environment=BIGGERFISH_AI_OUTPUT_USD_PER_M=0.35
+ExecStart=%h/Documents/biggerfish/packages/api-rs/target/release/biggerfish-api
 Restart=on-failure
 RestartSec=3
 

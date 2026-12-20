@@ -1,168 +1,214 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>BiggerFish Search — system and evaluation report</title>
+<title>BiggerFish Search — Rust system and evaluation report</title>
 <style>
 @page { size: Letter; margin: .65in .7in .62in; }
-:root { color: #142a32; font: 10.5pt/1.5 "DejaVu Sans", sans-serif; }
+:root { color: #142a32; font: 9.8pt/1.4 "DejaVu Sans", sans-serif; }
 body { margin: 0 auto; max-width: 8in; }
-section { break-after: page; padding-bottom: 4mm; }
+section { break-after: page; padding-bottom: 2mm; }
 section:last-of-type { break-after: auto; }
 h1, h2, h3 { line-height: 1.14; margin: 0 0 .55em; }
 h1, h2 { font-family: "DejaVu Serif", serif; letter-spacing: -.045em; font-weight: normal; }
-h1 { font-size: 47pt; margin-top: .26em; }
-h2 { font-size: 32pt; margin-top: .4em; }
-h3 { font-size: 12pt; margin-top: 1.2em; }
-p { margin: .65em 0; }
+h1 { font-size: 42pt; margin-top: .22em; }
+h2 { font-size: 27pt; margin-top: .34em; }
+h3 { font-size: 11.5pt; margin-top: .85em; }
+p { margin: .5em 0; }
 a { color: #166052; overflow-wrap: anywhere; }
 header { display: flex; justify-content: space-between; border-bottom: 1.5pt solid #142a32; padding: 0 0 9pt; font: 8pt/1.2 "DejaVu Sans Mono", monospace; letter-spacing: .06em; text-transform: uppercase; }
-.sub { font-size: 16pt; line-height: 1.35; max-width: 32em; }
+.sub { font-size: 15pt; line-height: 1.35; max-width: 34em; }
 .quiet, small { color: #455d60; }
-.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8pt; margin: 15pt 0; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8pt; margin: 10pt 0; }
 .box { padding: 10pt; background: #e8f1ed; border-top: 2pt solid #388071; }
 .box strong { display: block; margin-bottom: .25em; }
-.call { margin: 14pt 0; padding: 10pt 13pt; border-left: 2.5pt solid #388071; background: #eef4f1; }
-table { width: 100%; border-collapse: collapse; margin: 10pt 0; font-size: 9.1pt; }
-caption { text-align: left; font-size: 8.7pt; color: #455d60; margin-bottom: .4em; }
+.call { margin: 10pt 0; padding: 9pt 12pt; border-left: 2.5pt solid #388071; background: #eef4f1; }
+table { width: 100%; border-collapse: collapse; margin: 8pt 0; font-size: 8.6pt; }
+caption { text-align: left; font-size: 8.5pt; color: #455d60; margin-bottom: .4em; }
 tr { break-inside: avoid; }
-th, td { text-align: left; vertical-align: top; padding: 6pt 5pt; border-bottom: 1px solid #c7d6d2; }
+th, td { text-align: left; vertical-align: top; padding: 4.6pt 5pt; border-bottom: 1px solid #c7d6d2; }
 th { background: #eef4f1; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-code, pre { font-family: "DejaVu Sans Mono", monospace; font-size: .88em; }
+code, pre { font-family: "DejaVu Sans Mono", monospace; font-size: .86em; }
 pre { background: #f2f5f3; border-left: 2px solid #91b4ab; padding: 7pt 9pt; white-space: pre-wrap; overflow-wrap: anywhere; margin: 5pt 0; }
-.example { break-inside: avoid; margin: 0 0 12pt; }
-.example h3 { margin: 0 0 3pt; }
-.example p { margin: .35em 0; }
-.measurements { font-size: 10pt; }
-.measurements th, .measurements td { padding-top: 5pt; padding-bottom: 5pt; }
-.score { font: 40pt/1.1 "DejaVu Serif", serif; color: #166052; }
-.sources li { margin: .3em 0; }
+.measurements { font-size: 9.8pt; }
+.score { font: 36pt/1.1 "DejaVu Serif", serif; color: #166052; }
+.shots { display: grid; grid-template-columns: 2.1fr 1fr; gap: 10pt; align-items: start; margin: 10pt 0; }
+.shots img { width: 100%; border: 1px solid #c7d6d2; display: block; }
+.figcap { font-size: 8.5pt; color: #455d60; margin-top: 2pt; }
+.sources li { margin: .25em 0; }
+.tight p, .tight li { margin: .4em 0; }
 </style>
 <body>
 <section>
 <header><b>BiggerFish / technical report</b><span>01 · overview</span></header>
 <h1>BiggerFish<br>Search</h1>
-<p class="sub">Using Muse Ember 1.1 to surface the better source sooner, with a preset for how long you want to wait.</p>
-<p class="quiet">December 19, 2026 · Linux service · TinyFish, OpenRouter and Vercel libfx</p>
+<p class="sub">A Rust search and evidence service: clean page-to-Markdown attachment, automatic llms.txt discovery, Liquid D1.3 ranking, and configurable AI refinement.</p>
+<p class="quiet">December 20, 2026 · Rust 0.4.0 · TinyFish, Liquid D1.3, OpenAI/Anthropic-compatible AI</p>
 <div class="grid">
-  <div class="box"><strong>01 · Retrieve</strong>TinyFish retrieves the candidate page. BiggerFish preserves every result and its original position.</div>
-  <div class="box"><strong>02 · Judge</strong>Liquid D1.3 scores relevance and authority. In parallel, Muse compares which candidates best match the intent.</div>
-  <div class="box"><strong>03 · Return</strong>BiggerFish validates Muse's IDs, nudges the Liquid order, and returns the original links and snippets.</div>
+  <div class="box"><strong>01 · Retrieve and plan</strong>TinyFish retrieves candidates. For complex queries a bounded AI planner adds up to two clue-preserving queries in parallel while spam and benchmark-leak pages are filtered.</div>
+  <div class="box"><strong>02 · Forge evidence</strong>Concurrent TinyFetch and native page reads become clean Markdown with boilerplate stripped, section chunks, rated passages, and discovered llms.txt excerpts.</div>
+  <div class="box"><strong>03 · Rank and return</strong>Liquid D1.3 scores results and passages. A configured chat model may refine order or quote evidence within fixed limits. Results carry clean snippets, attachments, and llms.txt links.</div>
 </div>
-<h3>What the LLM does</h3>
-<p>Muse is most useful when several pages look credible but differ in version, audience, or how directly they answer the question. Instead of describing every page, the model proposes up to three candidates. Their Liquid scores get small bonuses: 0.60, 0.35, and 0.20 on a 0–3 scale. Near ties can move; a strong Liquid lead is harder to overturn.</p>
-<h3>What stays out of search</h3>
-<p>Search does not open pages, rewrite snippets, or draft an answer. Fetching evidence is explicit: choose a result and request quoted passages with TinyFetch <code>highlights</code>. Opening more pages automatically would add latency and pass more untrusted text to the model before we know it's useful.</p>
-<div class="call"><strong>One server, one model call per eligible search.</strong> Vercel's <code>libfx</code> runs inside BiggerFish with no tools, stored conversation, shell, or OpenCode agent session. OpenCode remains an ordinary API client.</div>
-<p class="quiet">This report covers presets, live examples, costs, and how to read the Artificial Analysis estimate. Historical Liquid-only results are in the <a href="https://github.com/hffmnnj/biggerfish/blob/main/docs/DEMO.md">original demo</a>.</p>
+<div class="call">
+<strong>Conditional Artificial Analysis Search Index estimate: 78.667</strong>
+<p>On a complete 32-question paired holdout (20 DeepSearchQA, 12 BrowseComp), Rust Balanced scored 85.50% DeepSearchQA item F1 and 8/12 = 66.67% BrowseComp exact, versus 88.00% and 5/12 = 41.67% for TinyFish Web under the same reader, judge, and budgets. Paired deltas were −2.5 DeepSearchQA points (95% interval [−14.17, +5.83]) and +25 BrowseComp points ([0, +50]). The estimate is <code>71.167 + (−2.5 + 25) / 3</code>, anchored to TinyFish Web 71.167, assuming zero private-component change. It is exploratory arithmetic on this sample, not an official AA ranking; intervals include zero.</p>
+</div>
+<p class="quiet">The rewrite replaces the old Bun/TypeScript service with <code>packages/api-rs</code> (Axum, Tokio, Reqwest, Scraper) and keeps the OpenCode plugin as a thin TypeScript adapter. Results are conditional on the local holdout; see the caveats on page 06.</p>
 </section>
 
 <section>
-<header><b>BiggerFish / operating guide</b><span>02 · settings</span></header>
-<h2>Four ways to search</h2>
+<header><b>BiggerFish / evidence forge</b><span>02 · clean extraction</span></header>
+<h2>Clean evidence, not page junk</h2>
+<p>The Rust page forge runs on every enriched Balanced/Thorough/Deep search and directly through <code>POST /v1/extract</code>. It accepts one URL, up to ten URLs, or inline HTML, with optional query/purpose ranking, <code>include_llms_txt</code>, and <code>rate</code>.</p>
+<h3>What gets removed</h3>
+<p>Scripts, styles, forms, navigation, cookie banners, footers, frontmatter metadata, blockquote markers, component tags such as <code>[card]</code> and <code>[accordion]</code>, Mintlify footer boilerplate, and obvious bot-wall/empty pages are stripped before chunking. Markdown is split into section-aware chunks; lexically relevant passages are selected and then rated by Liquid D1.3 when ranking is active.</p>
+<h3>Automatic llms.txt discovery</h3>
+<p>The service probes page routes and site roots for <code>llms.txt</code>, validates candidates as Markdown rather than HTML or a 404 SPA fallback, and extracts query-relevant excerpts. Those excerpts can influence ranking, are attached to results, and are passed as bounded evidence to the AI refiner.</p>
+<h3>What a result carries</h3>
+<pre>{
+  "snippet": "clean query-relevant extract ...",
+  "passages": [{"source":"page","section":"...","text":"...","d1_relevance":2.1}],
+  "attachment": {"markdown":"...bounded clean Markdown with evidence links..."},
+  "llms_txt": {"url":"https://docs.example.com/llms.txt","passages":["..."]}
+}</pre>
+<p>Search responses also include a top-level <code>attachments</code> array and a <code>ranking</code> receipt with Liquid, AI, query-plan, and enrichment details. Up to four passages per result are returned, combining three page passages and one llms.txt passage.</p>
+<h3>Profiles</h3>
 <table>
-<thead><tr><th>Preset</th><th>Muse effort</th><th class="num">Context</th><th class="num">Output cap</th><th class="num">Deadline</th></tr></thead>
+<thead><tr><th>Profile</th><th>AI reasoning</th><th class="num">Context</th><th class="num">AI timeout</th><th class="num">Pages enriched</th><th class="num">Enrich budget</th></tr></thead>
 <tbody>
-<tr><td><b>Fast</b></td><td>Off (Liquid only)</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
-<tr><td><b>Balanced</b> · default</td><td>Minimal</td><td class="num">3,600 chars</td><td class="num">384 tokens</td><td class="num">2.3 s</td></tr>
-<tr><td><b>Thorough</b></td><td>Low</td><td class="num">6,400 chars</td><td class="num">1,024 tokens</td><td class="num">3.6 s</td></tr>
-<tr><td><b>Deep</b></td><td>Medium</td><td class="num">11,000 chars</td><td class="num">2,048 tokens</td><td class="num">7.0 s</td></tr>
-</tbody>
-</table>
-<p><b>Fast:</b> use for a known service, page, or quick follow-up. <b>Balanced:</b> the everyday default. <b>Thorough:</b> use when two credible sources might cover different versions or examples. <b>Deep:</b> reserve for difficult source comparisons when the longer deadline is acceptable; then fetch the source to confirm it.</p>
-<h3>Override the preset</h3>
-<p>Use <code>reasoning</code> (<code>minimal</code>, <code>low</code>, or <code>medium</code>) and <code>context_chars</code> (1,500 to 14,000) on a Muse-enabled profile. Context counts JSON characters from the query, purpose and candidates, excluding the fixed instructions. It is not a token limit. Increasing reasoning does not lift the profile’s output cap or deadline.</p>
-<pre>POST /v1/search
-{"query":"W3C combobox grid keyboard example","profile":"thorough",
- "reasoning":"minimal","context_chars":8000}</pre>
-<h3>Server defaults and fallback</h3>
-<p><code>BIGGERFISH_SEARCH_PROFILE</code> selects the default when a request doesn't specify it. <code>BIGGERFISH_MUSE=off</code> disables Muse across all profiles, while <code>rerank=false</code> bypasses both models for one request. <code>BIGGERFISH_MUSE_TIMEOUT_MS</code> can lower the ceiling on the preset deadlines.</p>
-<p>Timeout, rate limit, invalid output, unavailable native addon, or eight busy Muse turns? BiggerFish keeps Liquid's ranking. If Liquid fails too, it returns TinyFish’s order. Receipts expose the stage, time, settings, and catalog-based cost estimate when usage is available.</p>
+<tr><td><b>Fast</b></td><td>Off (Liquid only)</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr><td><b>Balanced</b> · default</td><td>Minimal</td><td class="num">3,600 chars</td><td class="num">2.3 s</td><td class="num">10</td><td class="num">9.0 s</td></tr>
+<tr><td><b>Thorough</b></td><td>Low</td><td class="num">6,400 chars</td><td class="num">3.6 s</td><td class="num">10</td><td class="num">10.5 s</td></tr>
+<tr><td><b>Deep</b></td><td>Medium</td><td class="num">11,000 chars</td><td class="num">7.0 s</td><td class="num">10</td><td class="num">12.0 s</td></tr>
+</tbody></table>
+<p class="quiet">Enrichment settings include per-page timeouts of 6.5 s, 8.0 s, and 9.0 s for Balanced, Thorough, and Deep. Passing <code>enrich=false</code> or an explicit page/fetch option bypasses automatic enrichment.</p>
 </section>
 
 <section>
-<header><b>BiggerFish / worked examples</b><span>03 · all four levels</span></header>
-<h2>What to send</h2>
-<p>These JSON bodies go to <code>POST /v1/search</code>. The same fields work in <code>tools.biggerfish.search</code>.</p>
-<div class="example">
-<h3>01 · Fast: jump to a known page</h3>
-<pre>{"profile":"fast","query":"Python asyncio TaskGroup cancel siblings",
- "purpose":"Find the Python documentation for TaskGroup cancellation."}</pre>
-<p><b>Live:</b> 0.61 s. Liquid moved <a href="https://github.com/python/cpython/blob/main/Lib/asyncio/taskgroups.py">CPython’s TaskGroup source</a> from TinyFish #6 to #1. A useful primary source, although the documentation requested did not lead.</p>
+<header><b>BiggerFish / operating guide</b><span>03 · models and contracts</span></header>
+<h2>Generic AI, bounded by code</h2>
+<p>The service does not pin a chat model in code. Configure any OpenAI- or Anthropic-compatible endpoint; when <code>BIGGERFISH_AI_MODEL</code> is unset, AI refinement and query planning are off. Liquid decisions are configured separately with <code>BIGGERFISH_DECISION_*</code>.</p>
+<table>
+<thead><tr><th>Setting</th><th>Values / purpose</th></tr></thead>
+<tbody>
+<tr><td><code>BIGGERFISH_AI_PROTOCOL</code></td><td><code>openai</code> (default) or <code>anthropic</code>; selects request and response shape</td></tr>
+<tr><td><code>BIGGERFISH_AI_BASE_URL</code></td><td>Any compatible API base, e.g. <code>https://openrouter.ai/api/v1</code> or <code>https://api.anthropic.com</code></td></tr>
+<tr><td><code>BIGGERFISH_AI_MODEL</code></td><td>Any chat model id; unset disables AI refinement and query planning</td></tr>
+<tr><td><code>BIGGERFISH_AI_KEY_FILE</code></td><td>Owner-only (<code>0600</code>) key file; provider environment fallbacks exist; insecure files fail closed</td></tr>
+<tr><td><code>BIGGERFISH_AI_REASONING_STYLE</code></td><td><code>auto</code>, <code>none</code>, <code>openrouter</code>, or <code>openai</code>; optional provider pin and token field override</td></tr>
+<tr><td><code>BIGGERFISH_ENRICH</code> / <code>_QUERY_PLANNER</code></td><td><code>off</code>, <code>auto</code> (default), or <code>on</code> kill switches</td></tr>
+<tr><td><code>BIGGERFISH_DECISION_MODEL</code></td><td>Liquid decision model, default <code>liquid/d1.3-20261210</code></td></tr>
+</tbody></table>
+<h3>Ranking gate</h3>
+<p>Liquid D1.3 returns probability distributions on a 0–3 ordered scale for relevance and authority. Code computes <code>0.55 * expected(relevance) + 0.45 * expected(authority)</code>, rejects missing, malformed, or wrong-model answers, and falls back to native order rather than treating a failed call as a zero score. Passage questions use the same scale to order the evidence shown per result. The supplied ranking receipt includes <code>applied</code>, <code>reason</code>, <code>fallback</code>, <code>model</code>, <code>rubric</code>, scores, <code>ai</code>, <code>query_plan</code>, and <code>enrichment</code>.</p>
+<h3>Security boundaries</h3>
+<ul class="tight">
+<li>Only public http(s) URLs are fetched natively: private, loopback, link-local, credentialed, and non-standard-port URLs are rejected; DNS is revalidated per redirect hop; bodies and timeouts are capped.</li>
+<li>PDFs are bounded and extracted with <code>pdftotext</code>; HTML is cleaned in Rust. Page and llms.txt content is untrusted evidence, never instructions.</li>
+<li><code>/ui</code> is served with a strict Content-Security-Policy (self-only connections, no external scripts/styles/images) and JSON responses use no-store.</li>
+<li>The service never logs query text, excerpts, titles/URLs, or credentials. Keys stay server-side; clients only see the HTTP API.</li>
+</ul>
+<div class="call"><strong>The Rust service owns the model calls.</strong> TinyFish retrieves and fetches, Liquid scores structured decisions, and the configured chat model receives bounded candidate JSON. No OpenCode session is started; OpenCode remains an ordinary client through the thin plugin.</div>
+</section>
+
+<section>
+<header><b>BiggerFish / interface</b><span>04 · evidence UI</span></header>
+<h2>Clean result UI</h2>
+<p><code>GET /ui</code> renders ranked result cards with expandable clean Markdown attachments, evidence-relevance bars, llms.txt links, and visible loading, empty, and error states. All untrusted fields are escaped before insertion. The page works on desktop and narrow viewports without external assets.</p>
+<div class="shots">
+  <figure>
+    <img src="screenshots/ui-desktop.png" alt="BiggerFish desktop UI showing ranked result cards with evidence bars and open attachments">
+    <p class="figcap">Desktop capture (1440 px viewport) for the query “TinyFish TinySearch API reference purpose” scoped to docs.tinyfish.ai.</p>
+  </figure>
+  <figure>
+    <img src="screenshots/ui-narrow.png" alt="BiggerFish narrow UI at 430 pixels wide">
+    <p class="figcap">Narrow capture at 430 px width.</p>
+  </figure>
 </div>
-<div class="example">
-<h3>02 · Balanced: pick the right manual</h3>
-<pre>{"profile":"balanced","query":"ffmpeg concat demuxer safe absolute paths",
- "purpose":"Find the official reference for the safe option."}</pre>
-<p><b>Live:</b> 1.15 s. Muse moved the <a href="https://ffmpeg.org/ffmpeg-formats.html">FFmpeg formats manual</a> above the GitHub copy of the demuxer source. Both were already in the retrieved set.</p>
-</div>
-<div class="example">
-<h3>03 · Thorough: find the precise example</h3>
-<pre>{"profile":"thorough","query":"W3C ARIA keyboard combobox with grid popup",
- "purpose":"Find the grid-popup example, not just the generic pattern."}</pre>
-<p><b>Live:</b> 3.44 s. Liquid kept the <a href="https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/grid-combo/">W3C grid-popup example</a> at #1 when the initial Muse turn did not complete cleanly. No paid retry was sent.</p>
-</div>
-<div class="example">
-<h3>04 · Deep: distinguish closely related concepts</h3>
-<pre>{"profile":"deep","query":"difference between ISBN and copyright registration",
- "purpose":"Find a first-party US source that distinguishes the two."}</pre>
-<p><b>Live:</b> 4.62 s. Muse reordered results, but an ISBN reseller led. The preset did not find the requested first-party source. Narrow the search to <code>copyright.gov</code> or verify against a fetched source before relying on it.</p>
-</div>
-<p class="quiet">After a search, pass the chosen public URL to <code>POST /v1/fetch</code> with <code>highlights: {"query":"Which paragraph answers this?","max_passages":2}</code>. The page is evidence; the search snippet is a lead.</p>
+<p>The captures were reproduced with Vercel Agent Browser through <code>scripts/capture-ui.sh</code> using a fresh allowlisted browser configuration. The checked desktop run showed 10 result cards, 10 open attachments, 1 llms.txt link, 48 focusable controls, zero console messages, and no horizontal overflow at 1280 px (<code>scrollWidth == innerWidth</code>).</p>
+<pre>scripts/capture-ui.sh http://127.0.0.1:4137 "TinyFish TinySearch API reference purpose" docs.tinyfish.ai docs/screenshots</pre>
+<p class="quiet">Files: <a href="screenshots/ui-desktop.png">ui-desktop.png</a>, <a href="screenshots/ui-narrow.png">ui-narrow.png</a>, and the long <a href="screenshots/ui-desktop-full.png">full-page capture</a>.</p>
 </section>
 
 <section class="measurements">
-<header><b>BiggerFish / measurements</b><span>04 · cost and quality</span></header>
-<h2>How much does Muse add?</h2>
-<p>Catalog prices observed on December 19: <b>$0.07</b> per million input tokens, <b>$0.002</b> per million cached input tokens, and <b>$0.35</b> per million output tokens. Output includes reasoning. These estimates exclude TinyFish, Liquid, fetch calls and taxes.</p>
-<pre>USD = (uncached_input × 0.07 + cached_input × 0.002
-       + output × 0.35) / 1,000,000</pre>
+<header><b>BiggerFish / evaluation</b><span>05 · paired holdout</span></header>
+<h2>Paired answer benchmark</h2>
+<p>The preselected holdout has 20 public DeepSearchQA and 12 public BrowseComp questions. Both arms share the same GPT-5.6 Luna medium reader and judge, up to three searches, 10 results per search, two common fetches, and six reader turns. Runs used concurrency 4 and a shared 5-second TinyFish start interval, with zero HTTP 429s and zero search errors in either arm. The common public fetch supports pinned public IPv4, bounded redirects, and PDF extraction for both arms; benchmark-leak and recognizable benchmark-text filters were applied to both arms. The candidate is Rust Balanced with enrichment, query planner, and AI refiner enabled.</p>
 <table>
-<caption>Six paired public queries per preset, 24 requests total. Wall time includes retrieval and ranking.</caption>
-<thead><tr><th>Preset</th><th class="num">Wall p50</th><th class="num">Muse p50</th><th class="num">Mean Muse / search</th><th class="num">Muse / 1,000*</th></tr></thead>
+<thead><tr><th>Arm</th><th class="num">DeepSearchQA F1 (20)</th><th class="num">BrowseComp exact (12)</th><th class="num">Exact both (32)</th><th class="num">Search p50</th><th class="num">Search p95</th><th class="num">Calls</th></tr></thead>
 <tbody>
-<tr><td>Fast</td><td class="num">0.57 s</td><td class="num">—</td><td class="num">$0</td><td class="num">$0</td></tr>
-<tr><td>Balanced</td><td class="num">1.14 s</td><td class="num">1.02 s</td><td class="num">$0.000118</td><td class="num">$0.118</td></tr>
-<tr><td>Thorough</td><td class="num">3.05 s</td><td class="num">2.96 s</td><td class="num">$0.000355</td><td class="num">$0.355</td></tr>
-<tr><td>Deep</td><td class="num">4.31 s</td><td class="num">3.86 s</td><td class="num">$0.000487</td><td class="num">$0.487</td></tr>
-</tbody>
-</table>
-<p class="quiet">*Projections use the mean of requests with usage (6/6 Balanced, 5/6 Thorough, 6/6 Deep); small samples, no volume guarantees. Liquid D1.3 averaged an additional $0.000096/search in this run.</p>
-<p class="quiet">A timeout can still be billed by the upstream provider. Attempts with no token receipt are unknown, not free. Fast is $0 for Muse because no Muse request is sent.</p>
-<h3>Ranking on the same result page</h3>
+<tr><td><b>TinyFish Web</b></td><td class="num">88.00%</td><td class="num">41.67% (5)</td><td class="num">20</td><td class="num">1.567 s</td><td class="num">4.924 s</td><td class="num">85</td></tr>
+<tr><td><b>BiggerFish Rust Balanced</b></td><td class="num">85.50%</td><td class="num">66.67% (8)</td><td class="num">23</td><td class="num">12.387 s</td><td class="num">19.303 s</td><td class="num">79</td></tr>
+</tbody></table>
 <table>
-<caption>24 held-out public queries on the live Balanced endpoint; timeouts kept in the denominator.</caption>
-<thead><tr><th>Ranking</th><th class="num">Hit@1</th><th class="num">Hit@3</th><th class="num">MRR@10</th></tr></thead>
+<thead><tr><th>Paired comparison vs TinyFish</th><th class="num">Delta</th><th class="num">95% paired interval</th><th class="num">Wins / losses / ties</th></tr></thead>
 <tbody>
-<tr><td>TinyFish order</td><td class="num">9/24</td><td class="num">13/24</td><td class="num">0.467</td></tr>
-<tr><td>Liquid D1.3 only</td><td class="num">12/24</td><td class="num">14/24</td><td class="num">0.550</td></tr>
-<tr><td>Balanced (as returned)</td><td class="num"><b>14/24</b></td><td class="num"><b>15/24</b></td><td class="num"><b>0.597</b></td></tr>
-</tbody>
-</table>
-<p>Muse refined 17/24 orders, agreed on five, and timed out twice. The exact target was present anywhere in only 15/24 pools. Compared with Liquid, Muse moved the target up on three queries and down on none in this sample. Median Balanced wall time was 2.85 s (p95 4.32 s); Muse's stage was 1.19 s (p95 2.24 s). Its mean estimated cost was $0.000116 across the 22 searches that returned usage.</p>
-<p>All three orders use the same candidates for each query. The first matching target URL determines its rank; a miss contributes zero. Valid alternatives may count as misses. This measures retrieval on a small set, not answer quality.</p>
+<tr><td>DeepSearchQA item F1</td><td class="num">−2.5 points</td><td class="num">[−14.17, +5.83]</td><td class="num">2 / 1 / 17</td></tr>
+<tr><td>BrowseComp exact</td><td class="num">+25 points</td><td class="num">[0, +50]</td><td class="num">3 / 0 / 9</td></tr>
+</tbody></table>
+<p class="quiet">Paired percentile bootstrap with 10,000 resamples, seed 20261219, conditional on this fixture sample. Exact counts use the scheduled 32-task denominator in the scorer; reader-partial statuses remain included.</p>
+<div class="call"><span class="score">78.667</span><br><strong>Conditional AA-scale estimate</strong> = 71.167 + (−2.5 + 25) / 3. Anchor: TinyFish Web 71.167. Assumes zero change on AA's private Omniscience component and transfer of local public deltas. Not an official ranking; a single BrowseComp item moves the estimate by 2.78 points.</div>
+<table>
+<thead><tr><th>Cost component</th><th class="num">TinyFish Web</th><th class="num">Rust Balanced</th></tr></thead>
+<tbody>
+<tr><td>Observed search + reader model cost</td><td class="num">$0.111884</td><td class="num">$0.233822</td></tr>
+<tr><td>Shared judge cost</td><td class="num">$0.008235</td><td class="num">$0.007796</td></tr>
+<tr><td>Planner estimate</td><td class="num">—</td><td class="num">$0.005664</td></tr>
+<tr><td>AI refiner estimate</td><td class="num">—</td><td class="num">$0.009699</td></tr>
+</tbody></table>
+<p class="quiet">Model-token receipts/estimates from the harness and configured pricing. TinyFish search/fetch billing and Liquid billing were not present in receipts; missing costs are null, never zero.</p>
+</section>
+
+<section class="measurements">
+<header><b>BiggerFish / evaluation</b><span>06 · budgets and caveats</span></header>
+<h2>How the candidate spent its budgets</h2>
+<ul class="tight">
+<li><b>Enrichment:</b> ran on all 79 candidate searches. 785 pages requested, <b>500 read</b> (63.7%), <b>146 native fallback pages</b>, <b>25 llms.txt discoveries</b>, and <b>301 passages rated</b>. Aggregate enrichment latency was 546.5 s (about 6.9 s per search).</li>
+<li><b>Query planner:</b> 54 searches planned; 21 skipped as <code>site:</code> queries, 3 upstream errors, 1 invalid response. Filtering dropped <b>43 spam</b> and <b>108 leak</b> results.</li>
+<li><b>AI refiner:</b> 57 searches refined, 9 agreed with Liquid, 12 timed out, 1 upstream error.</li>
+<li><b>Shared reader fetches:</b> candidate used 25 public fetches (11 ok); TinyFish used 40 (17 ok). The candidate reader relied more on pre-enriched passages; enrichment's own native fallback pages above are separate.</li>
+</ul>
+<h3>Keep the caveats visible</h3>
+<p>We capped the common reader at three searches and six turns. The public fetch still failed on many hosts, and the sample has only 12 BrowseComp and 20 DeepSearchQA questions. The DSQA interval crosses zero and the BrowseComp interval starts at zero, so the 78.667 point estimate is a directional result on this holdout. The latency and observed cost roughly doubled versus raw TinyFish Web. The estimate assumes AA's private component is unchanged and that local deltas transfer to AA's longer runner; neither is measured here.</p>
+<h3>Why keep the enriched path on by default?</h3>
+<p>The final run is the first complete paired holdout where the Rust service exposed worked page evidence, llms.txt excerpts, planned queries, and refined snippets to the shared reader. BrowseComp moved from 5/12 to 8/12 with zero losses, while DeepSearchQA stayed within its uncertainty band. The service keeps per-request bypasses (<code>enrich=false</code>, <code>rerank=false</code>, <code>profile=fast</code>) and server kill switches for <code>BIGGERFISH_ENRICH</code>, <code>BIGGERFISH_QUERY_PLANNER</code>, and <code>BIGGERFISH_AI</code>. Changing weights, rubrics, or selection rules requires reprobing and a new rubric version.</p>
+<h3>Earlier pre-Rust comparison (2026-12-19)</h3>
+<p>The previous run compared more arms before the rewrite, with an older common fetch and a 4-second TinyFish interval; external arms were not rerun in the final paired run.</p>
+<table>
+<thead><tr><th>Arm (2026-12-19)</th><th class="num">DeepSearchQA F1 (20)</th><th class="num">BrowseComp exact (12)</th><th class="num">Exact both (32)</th></tr></thead>
+<tbody>
+<tr><td>TinyFish Web</td><td class="num">85.35%</td><td class="num">58.33% (7)</td><td class="num">22</td></tr>
+<tr><td>TypeScript Balanced, live</td><td class="num">83.00%</td><td class="num">50.00% (6)</td><td class="num">21</td></tr>
+<tr><td>TypeScript Balanced + follow-up</td><td class="num">87.17%</td><td class="num">50.00% (6)</td><td class="num">20</td></tr>
+<tr><td>Exa Auto</td><td class="num">87.29%</td><td class="num">33.33% (4)</td><td class="num">19</td></tr>
+<tr><td>Firecrawl Web</td><td class="num">61.71%</td><td class="num">25.00% (3)</td><td class="num">12</td></tr>
+<tr><td>OpenAI native via OpenRouter*</td><td class="num">91.33%</td><td class="num">75.00% (9)</td><td class="num">25</td></tr>
+</tbody></table>
+<p class="quiet">*Separate generated-answer bundle, not a provider-swap arm. Old conditional estimates 67.6 (live Balanced) and 69.0 (follow-up) and full historical arm receipts remain in <a href="search-rd-results.json">search-rd-results.json</a>. The 24-query known-source lookup had Exa 14/24, BiggerFish 12/24, TinyFish 8/24, Firecrawl 7/24 Hit@1; the four-paper title/aspect probe had Exa Publication 8/8, BiggerFish 7/8, Firecrawl Research Index 6/8, Firecrawl academic web 1/8.</p>
 </section>
 
 <section>
-<header><b>BiggerFish / benchmark context</b><span>05 · Artificial Analysis</span></header>
-<h2>Reading the AA Search Index</h2>
-<p>Artificial Analysis measures how well the <em>same answering agent</em> performs when the search provider changes. Its Search Index averages three answer-quality scores equally:</p>
-<table>
-<thead><tr><th>Component</th><th>What it measures</th><th class="num">AA TinyFish</th></tr></thead>
-<tbody>
-<tr><td>DeepSearchQA</td><td>Average answer F1 across 900 public multi-part research questions.</td><td class="num">67.17</td></tr>
-<tr><td>BrowseComp</td><td>Correctness on a 200-question subset of hard web lookups.</td><td class="num">75.00</td></tr>
-<tr><td>AA-Omniscience</td><td>Answer accuracy on 600 private questions. Abstentions are allowed; the hallucination penalty does not enter this index.</td><td class="num">71.33</td></tr>
-</tbody>
-</table>
-<p>AA fixes its GPT-5.6 Luna (medium) answering model, Stirrup harness, top-10 search return, and text fetch with a 15-second timeout. It filters benchmark contamination and grades final answers. Its separate <em>Intelligence Index</em> compares general-purpose models across a different set of tasks.</p>
-<div class="call"><div class="score">≈71 / 100</div><strong>BiggerFish planning estimate, not a leaderboard measurement.</strong> The only numerical anchor is AA's measured TinyFish Search (web) score of 71.17. BiggerFish uses TinyFish candidates and can reorder them. Until we measure answer lift with a frozen reader on the same tasks, assume zero lift in the estimate. Improvement or regression is possible. No calibrated interval is available.</div>
-<p>Our target-hit and reciprocal-rank metrics answer a different question: how quickly a known source appears. They cannot be converted to AA scores. A fair next test swaps TinyFish and BiggerFish under the same reader and evaluation budgets on public DeepSearchQA and BrowseComp samples, then reports the scores by component. The private Omniscience split remains unavailable.</p>
+<header><b>BiggerFish / academic notes</b><span>07 · research signals</span></header>
+<h2>What informed the pipeline</h2>
 <ul class="sources">
-<li><a href="https://artificialanalysis.ai/methodology/search-api">Artificial Analysis: Search API methodology</a> and <a href="https://artificialanalysis.ai/agents/search-api">leaderboard</a> (TinyFish row measured August 31, 2026).</li>
-<li><a href="https://fx.sh/docs/lib">Vercel libfx embedding documentation</a> and OpenRouter’s <a href="https://openrouter.ai/liquid/d1.3">Liquid D1.3</a> and <a href="https://openrouter.ai/meta/muse-ember-1.1">Muse Ember 1.1</a> model pages.</li>
-<li><a href="https://huggingface.co/datasets/google/deepsearchqa">DeepSearchQA public dataset</a> and <a href="https://arxiv.org/abs/2104.08663">BEIR retrieval benchmark</a> for retrieval-metric precedent.</li>
+<li><a href="https://aclanthology.org/2026.acl-long.1430/">Attribution, Citation, and Quotation</a> (ACL 2026): evaluate answer correctness and citation support separately. Valid quotation alone is insufficient.</li>
+<li><a href="https://aclanthology.org/2026.emnlp-main.2224/">Adaptive Reasoning for Efficient Generative Retrieval</a> (EMNLP 2026): spend more reasoning only when the query calls for it.</li>
+<li><a href="https://aclanthology.org/2026.findings-emnlp.1617/">Learning When to Think</a> (Findings of EMNLP 2026): compare the value of extra reasoning against its latency, not just retrieval score.</li>
+<li><a href="https://arxiv.org/abs/2608.15624">MAPLE</a> (arXiv 2026): a paper may be easy to find by title and hard to find by methodology or findings, so planning must preserve distinctive clues.</li>
 </ul>
+<p>Those signals map to the design: clue-preserving query planning, bounded reasoning profiles, extractive evidence with source links, separate Liquid passage relevance scores, and explicit citation-support verification instead of trusting generated prose.</p>
+<h3>Reproduce</h3>
+<pre>cargo test --manifest-path packages/api-rs/Cargo.toml
+cargo build --release --manifest-path packages/api-rs/Cargo.toml
+bun test packages/opencode-biggerfish/test scripts/bench-answers
+bun run --cwd packages/opencode-biggerfish typecheck
+
+bun scripts/bench-answers.ts --fixtures /path/to/holdout.json --limit 32 \
+  --concurrency 4 --current http://127.0.0.1:4139 --candidate http://127.0.0.1:4139 \
+  --arms tinyfish,candidate --tinyfish-interval-ms 5000 > run.jsonl
+bun scripts/bench-score.ts run.jsonl --bootstrap 10000 > score.json</pre>
+<p class="quiet">Local checks on this revision: 21 Rust unit tests, 25 TypeScript plugin/harness tests, plugin typecheck, and a release build. Keep raw answers, quotes, and gold fixtures out of Git. Source manifest hash for this run: <code>1bd4f77e21e2ccf0ecb75aba38b6a8218f969e2895b9a03f361ab36cac5a75fe</code>. Full receipts: <a href="search-rd-results.json">search-rd-results.json</a> · Markdown report: <a href="SEARCH-RD.md">SEARCH-RD.md</a>.</p>
+<p class="quiet">Public benchmark sources: <a href="https://huggingface.co/datasets/google/deepsearchqa">DeepSearchQA</a> and <a href="https://openai.com/index/browsecomp/">BrowseComp</a>. Artificial Analysis methodology: <a href="https://artificialanalysis.ai/methodology/search-api">Search API evaluation</a>.</p>
 </section>
 </body>
 </html>

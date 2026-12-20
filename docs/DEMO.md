@@ -1,5 +1,7 @@
 # BiggerFish live demo: TinyFish before vs after
 
+> Historical baseline from the pre-Rust TS service (Liquid D1.2, no page enrichment). Current Rust architecture and paired answer results are in [SEARCH-RD.md](SEARCH-RD.md).
+
 Generated against http://127.0.0.1:4137 on 2026-12-20T00:03:39.007Z. Each section uses one live TinyFish result page; **before** is the same page sorted by TinyFish's native `original_position`, **after** is BiggerFish's returned order. Ranking uses `liquid/d1.2-20261116`; no LLM is involved.
 
 ## Query: `opencode v2 plugin tools codemode`

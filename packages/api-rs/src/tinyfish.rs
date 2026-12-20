@@ -1,0 +1,269 @@
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::time::Duration;
+use crate::error::ApiError;
+use crate::validate::{DomainType, FetchInput, SearchInput};
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SearchResult {
+    #[serde(default)]
+    pub position: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original_position: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub followup_position: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site_name: Option<String>,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snippet: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publisher: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authors: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub venue: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pub_year: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub citation_count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pdf_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thumbnail_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub native_snippet: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passages: Vec<crate::extract::Passage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachment: Option<crate::extract::ResultAttachment>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub llms_txt: Option<crate::extract::ResultLlms>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enrichment: Option<String>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SearchResponse {
+    pub query: String,
+    pub results: Vec<SearchResult>,
+    pub total_results: usize,
+    pub page: u32,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct FetchResponse {
+    pub results: Vec<Value>,
+    pub errors: Vec<Value>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+fn count_u32(value: Option<&Value>, max: u32) -> Option<u32> {
+    value.and_then(|v| v.as_u64()).and_then(|n| if n <= max as u64 { Some(n as u32) } else { None })
+}
+fn count_u64(value: Option<&Value>) -> Option<u64> {
+    value.and_then(|v| v.as_u64())
+}
+
+fn normalize_result(raw: Value, index: usize, paper: bool) -> Result<SearchResult, ApiError> {
+    let Some(mut map) = raw.as_object().cloned() else {
+        return Err(ApiError::new(502, "tinyfish_invalid_response", "TinyFish returned a malformed search result"));
+    };
+    let position = map.get("position").and_then(|v| v.as_f64()).filter(|n| n.is_finite()).map(|n| n as u32).unwrap_or((index + 1) as u32);
+    let title = map.remove("title").and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+    let url = map.remove("url").and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+    let text_field = |map: &mut Map<String, Value>, key: &str| -> Option<String> {
+        match map.remove(key) { Some(Value::String(s)) => Some(s), _ => None }
+    };
+    let snippet = text_field(&mut map, "snippet");
+    let site_name = text_field(&mut map, "site_name");
+    let date = text_field(&mut map, "date");
+    let publisher = text_field(&mut map, "publisher");
+    let venue = text_field(&mut map, "venue");
+    let pdf_url = text_field(&mut map, "pdf_url");
+    let thumbnail_url = text_field(&mut map, "thumbnail_url");
+    let authors = match map.remove("authors") {
+        Some(Value::Array(items)) => Some(items.into_iter().filter_map(|v| v.as_str().map(str::to_string)).collect()),
+        _ => None,
+    };
+    map.remove("position");
+    map.remove("followup_position");
+    let mut pub_year = None;
+    let mut citation_count = None;
+    if paper {
+        pub_year = count_u32(map.get("year"), 9999).or_else(|| count_u32(map.get("pub_year"), 9999));
+        citation_count = count_u64(map.get("cited_by_count")).or_else(|| count_u64(map.get("citation_count")));
+        map.remove("pub_year");
+        map.remove("citation_count");
+    }
+    Ok(SearchResult {
+        position,
+        original_position: None,
+        followup_position: None,
+        site_name,
+        title,
+        url,
+        snippet,
+        date,
+        publisher,
+        authors,
+        venue,
+        pub_year,
+        citation_count,
+        pdf_url,
+        thumbnail_url,
+        native_snippet: None,
+        passages: Vec::new(),
+        attachment: None,
+        llms_txt: None,
+        enrichment: None,
+        extra: map,
+    })
+}
+
+fn query_string(input: &SearchInput) -> String {
+    let mut params: Vec<(&str, String)> = vec![("query", input.query.clone())];
+    if let Some(v) = &input.purpose { params.push(("purpose", v.clone())); }
+    if let Some(v) = &input.location { params.push(("location", v.clone())); }
+    if let Some(v) = &input.language { params.push(("language", v.clone())); }
+    if let Some(v) = &input.include_domains { params.push(("include_domains", v.clone())); }
+    if let Some(v) = &input.exclude_domains { params.push(("exclude_domains", v.clone())); }
+    if let Some(v) = input.domain_type { params.push(("domain_type", v.as_str().to_string())); }
+    if let Some(v) = &input.after_date { params.push(("after_date", v.clone())); }
+    if let Some(v) = &input.before_date { params.push(("before_date", v.clone())); }
+    if let Some(v) = input.recency_minutes { params.push(("recency_minutes", v.to_string())); }
+    if let Some(v) = input.pub_year_min { params.push(("pub_year_min", v.to_string())); }
+    if let Some(v) = input.pub_year_max { params.push(("pub_year_max", v.to_string())); }
+    if input.page_set { params.push(("page", input.page.to_string())); }
+    if let Some(v) = input.include_thumbnail { params.push(("include_thumbnail", v.to_string())); }
+    if let Some(v) = &input.fetch { params.push(("fetch", v.clone())); }
+    let mut url = url::form_urlencoded::Serializer::new(String::new());
+    for (k, v) in params { url.append_pair(k, &v); }
+    url.finish()
+}
+
+async fn upstream_error(response: reqwest::Response, label: &str) -> ApiError {
+    let status = response.status();
+    let retry_after = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).map(str::to_string);
+    if status.as_u16() == 403 {
+        let body = response.json::<Value>().await.ok();
+        let upstream_code = body.as_ref().and_then(|b| b.pointer("/error/code")).and_then(|v| v.as_str());
+        if upstream_code == Some("INSUFFICIENT_CREDITS") {
+            return ApiError::new(502, "tinyfish_insufficient_credits", "TinyFish wallet balance is insufficient");
+        }
+        return ApiError::new(502, "tinyfish_forbidden", "TinyFish rejected the request");
+    }
+    match status.as_u16() {
+        429 => ApiError::new(429, "tinyfish_rate_limited", "TinyFish rate limited the request").with_retry_after(retry_after),
+        400 | 422 => ApiError::new(400, "tinyfish_invalid_request", "TinyFish rejected the search or fetch parameters"),
+        401 => ApiError::new(502, "tinyfish_auth_failed", "TinyFish rejected the configured API key"),
+        402 => ApiError::new(502, "tinyfish_insufficient_credits", "TinyFish wallet balance is insufficient"),
+        503 => ApiError::new(503, "tinyfish_unavailable", "TinyFish is unavailable").with_retry_after(retry_after),
+        _ => ApiError::new(502, "tinyfish_upstream_error", format!("TinyFish {label} failed with status {}", status.as_u16())),
+    }
+}
+
+pub async fn search_tinyfish(client: &reqwest::Client, input: &SearchInput, api_key: &str, endpoint: &str, timeout_ms: u64) -> Result<SearchResponse, ApiError> {
+    let url = format!("{}?{}", endpoint, query_string(input));
+    let response = client.get(&url)
+        .header("X-API-Key", api_key)
+        .header("Accept", "application/json")
+        .timeout(Duration::from_millis(timeout_ms))
+        .send().await.map_err(|e| {
+            if e.is_timeout() { ApiError::new(504, "tinyfish_timeout", "TinyFish request timed out") }
+            else { ApiError::new(502, "tinyfish_unreachable", "TinyFish request failed") }
+        })?;
+    if !response.status().is_success() { return Err(upstream_error(response, "search").await); }
+    let body: Value = response.json().await.map_err(|_| ApiError::new(502, "tinyfish_invalid_response", "TinyFish returned invalid JSON"))?;
+    let Some(object) = body.as_object() else { return Err(ApiError::new(502, "tinyfish_invalid_response", "TinyFish returned a malformed search response")); };
+    let Some(array) = object.get("results").and_then(|v| v.as_array()) else { return Err(ApiError::new(502, "tinyfish_invalid_response", "TinyFish response is missing results")); };
+    let paper = input.domain_type == Some(DomainType::ResearchPaper);
+    let mut normalized: Vec<SearchResult> = Vec::with_capacity(array.len());
+    for (index, raw) in array.iter().cloned().enumerate() { normalized.push(normalize_result(raw, index, paper)?); }
+    let results = if paper && (input.pub_year_min.is_some() || input.pub_year_max.is_some()) {
+        normalized.into_iter().filter(|row| {
+            let Some(year) = row.pub_year else { return false; };
+            year >= input.pub_year_min.unwrap_or(0) && year <= input.pub_year_max.unwrap_or(9999)
+        }).collect()
+    } else { normalized };
+    Ok(SearchResponse {
+        query: object.get("query").and_then(|v| v.as_str()).map(str::to_string).unwrap_or_else(|| input.query.clone()),
+        total_results: object.get("total_results").and_then(|v| v.as_f64()).filter(|n| n.is_finite()).map(|n| n as usize).unwrap_or(results.len()),
+        page: object.get("page").and_then(|v| v.as_f64()).filter(|n| n.is_finite()).map(|n| n as u32).unwrap_or(input.page),
+        results,
+        extra: Map::new(),
+    })
+}
+
+pub fn fetch_input_to_json(input: &FetchInput) -> Value {
+    let mut map = Map::new();
+    map.insert("urls".into(), Value::Array(input.urls.iter().cloned().map(Value::String).collect()));
+    if let Some(v) = &input.purpose { map.insert("purpose".into(), Value::String(v.clone())); }
+    if let Some(v) = &input.format { map.insert("format".into(), Value::String(v.clone())); }
+    if let Some(v) = input.links { map.insert("links".into(), Value::Bool(v)); }
+    if let Some(v) = input.image_links { map.insert("image_links".into(), Value::Bool(v)); }
+    if let Some(v) = input.iframe_links { map.insert("iframe_links".into(), Value::Bool(v)); }
+    if let Some(v) = input.page_metadata { map.insert("page_metadata".into(), Value::Bool(v)); }
+    if let Some(v) = input.ttl { map.insert("ttl".into(), Value::from(v)); }
+    if let Some(v) = input.per_url_timeout_ms { map.insert("per_url_timeout_ms".into(), Value::from(v)); }
+    if let Some(v) = &input.if_none_match { map.insert("if_none_match".into(), Value::String(v.clone())); }
+    if let Some(v) = &input.if_modified_since { map.insert("if_modified_since".into(), Value::String(v.clone())); }
+    if let Some(v) = input.include_etag_and_last_modified { map.insert("include_etag_and_last_modified".into(), Value::Bool(v)); }
+    if let Some(v) = &input.include_selectors { map.insert("include_selectors".into(), Value::Array(v.iter().cloned().map(Value::String).collect())); }
+    if let Some(v) = &input.exclude_selectors { map.insert("exclude_selectors".into(), Value::Array(v.iter().cloned().map(Value::String).collect())); }
+    if let Some(h) = &input.highlights {
+        let mut highlights = Map::new();
+        highlights.insert("query".into(), Value::String(h.query.clone()));
+        if let Some(v) = h.max_passages { highlights.insert("max_passages".into(), Value::from(v)); }
+        if let Some(v) = h.max_total_characters { highlights.insert("max_total_characters".into(), Value::from(v)); }
+        map.insert("highlights".into(), Value::Object(highlights));
+    }
+    Value::Object(map)
+}
+
+pub async fn fetch_tinyfish_json(client: &reqwest::Client, body: &Value, api_key: &str, endpoint: &str, timeout_ms: u64) -> Result<FetchResponse, ApiError> {
+    let response = client.post(endpoint)
+        .header("X-API-Key", api_key)
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json")
+        .timeout(Duration::from_millis(timeout_ms))
+        .json(body)
+        .send().await.map_err(|e| {
+            if e.is_timeout() { ApiError::new(504, "tinyfish_timeout", "TinyFish request timed out") }
+            else { ApiError::new(502, "tinyfish_unreachable", "TinyFish request failed") }
+        })?;
+    if !response.status().is_success() { return Err(upstream_error(response, "fetch").await); }
+    let body: Value = response.json().await.map_err(|_| ApiError::new(502, "tinyfish_invalid_response", "TinyFish returned invalid JSON"))?;
+    let Some(object) = body.as_object() else { return Err(ApiError::new(502, "tinyfish_invalid_response", "TinyFish returned a malformed fetch response")); };
+    let results = object.get("results").and_then(|v| v.as_array()).cloned().ok_or_else(|| ApiError::new(502, "tinyfish_invalid_response", "TinyFish response is missing results or errors"))?;
+    let errors = object.get("errors").and_then(|v| v.as_array()).cloned().ok_or_else(|| ApiError::new(502, "tinyfish_invalid_response", "TinyFish response is missing results or errors"))?;
+    let mut extra = Map::new();
+    for (k, v) in object { if k != "results" && k != "errors" { extra.insert(k.clone(), v.clone()); } }
+    Ok(FetchResponse { results, errors, extra })
+}
+
+pub async fn fetch_tinyfish(client: &reqwest::Client, input: &FetchInput, api_key: &str, endpoint: &str, timeout_ms: u64) -> Result<FetchResponse, ApiError> {
+    let body = fetch_input_to_json(input);
+    fetch_tinyfish_json(client, &body, api_key, endpoint, timeout_ms).await
+}
+
+pub async fn tinyfetch_markdown(client: &reqwest::Client, urls: &[String], api_key: &str, endpoint: &str, per_url_timeout_ms: u64, outer_timeout_ms: u64) -> Result<FetchResponse, ApiError> {
+    if urls.is_empty() { return Ok(FetchResponse::default()); }
+    let body = serde_json::json!({
+        "urls": urls,
+        "format": "markdown",
+        "page_metadata": true,
+        "per_url_timeout_ms": per_url_timeout_ms,
+    });
+    fetch_tinyfish_json(client, &body, api_key, endpoint, outer_timeout_ms).await
+}

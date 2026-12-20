@@ -51,7 +51,8 @@ describe("search formatting", () => {
 
   test("content is compact, readable and hides model details", () => {
     const content = searchContent(response);
-    expect(content).toContain("2 result(s) for \"test query\" — BiggerFish reranked.");
+    expect(content).toContain("## BiggerFish results for \"test query\"");
+    expect(content).toContain("2 result(s) — BiggerFish reranked.");
     expect(content).toContain("1. Official docs");
     expect(content).toContain("https://docs.example/guide");
     expect(content).toContain("docs.example · 2026-12-01T00:00:00Z");
