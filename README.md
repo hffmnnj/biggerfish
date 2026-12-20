@@ -4,7 +4,7 @@ BiggerFish is a standalone web search API and OpenCode V2 plugin. TinyFish retri
 
 - **Standalone API** (`packages/api`): wraps TinySearch and TinyFetch, reranks TinyFish results with per-result relevance and source-authority judgments from `liquid/d1.3-20261210` through OpenRouter Decisions, and falls back to native TinyFish order on any decision failure.
 - **OpenCode V2 plugin** (`packages/opencode-biggerfish`): exposes `biggerfish` Code Mode tools (`tools.biggerfish.search`, `tools.biggerfish.fetch_content`) and a native websearch provider that call the standalone API.
-- **Muse refinement**: the API embeds Vercel's `libfx` and calls Muse Ember 1.1 through OpenRouter in parallel with Liquid. `balanced` is the default; use `fast` for Liquid only or `thorough`/`deep` for more context and reasoning. No generated prose or automatic page fetching.
+- **Muse refinement**: the API embeds Vercel's `libfx` and calls Muse Ember 1.1 through OpenRouter in parallel with Liquid. `balanced` is the default; use `fast` for Liquid only or `thorough`/`deep` for more context and reasoning. Default searches return links and snippets. Request `answer=true` for a short cited brief, `evidence=true` for verbatim snippet quotes, or `followup=true` to try one more search when evidence is weak. `verify_answer=true` adds a separate Liquid support check to a brief. None of these opens pages.
 
 ## Quick start
 
@@ -24,6 +24,6 @@ bun run demo                       # live before/after TinyFish demo
 - `scripts/demo.ts` — before/after demo script
 - `docs/DECISIONS.md` — ranking truth table, rubric, receipts, rollout/rollback
 - `docs/DEMO.md` — original Liquid D1.2 before/after demo
-- [Search evaluation](docs/EVALUATION.md) and [PDF report](docs/SEARCH-REPORT.pdf) — presets, measured costs, before/after retrieval and the Artificial Analysis estimate
+- [Search evaluation](docs/EVALUATION.md), [provider comparison](docs/SEARCH-RD.md) and [PDF report](docs/SEARCH-REPORT.pdf) — presets, measured costs, retrieval, answer quality and the Artificial Analysis estimate
 
 See package READMEs for installation, endpoint and tool details.

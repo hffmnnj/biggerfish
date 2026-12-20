@@ -42,18 +42,18 @@ pre { background: #f2f5f3; border-left: 2px solid #91b4ab; padding: 7pt 9pt; whi
 <section>
 <header><b>BiggerFish / technical report</b><span>01 · overview</span></header>
 <h1>BiggerFish<br>Search</h1>
-<p class="sub">Using Muse Ember 1.1 to surface the better source sooner, with a preset for how long you want to wait.</p>
+<p class="sub">Ranked links by default, with a cited brief or one follow-up search when you ask for it.</p>
 <p class="quiet">December 19, 2026 · Linux service · TinyFish, OpenRouter and Vercel libfx</p>
 <div class="grid">
-  <div class="box"><strong>01 · Retrieve</strong>TinyFish retrieves the candidate page. BiggerFish preserves every result and its original position.</div>
+  <div class="box"><strong>01 · Retrieve</strong>TinyFish retrieves the candidate page. Explicit paper year filters remove undated or out-of-range results.</div>
   <div class="box"><strong>02 · Judge</strong>Liquid D1.3 scores relevance and authority. In parallel, Muse compares which candidates best match the intent.</div>
-  <div class="box"><strong>03 · Return</strong>BiggerFish validates Muse's IDs, nudges the Liquid order, and returns the original links and snippets.</div>
+  <div class="box"><strong>03 · Return</strong>BiggerFish validates Muse's IDs, adjusts close results, and returns the original links and snippets.</div>
 </div>
 <h3>What the LLM does</h3>
 <p>Muse is most useful when several pages look credible but differ in version, audience, or how directly they answer the question. Instead of describing every page, the model proposes up to three candidates. Their Liquid scores get small bonuses: 0.60, 0.35, and 0.20 on a 0–3 scale. Near ties can move; a strong Liquid lead is harder to overturn.</p>
-<h3>What stays out of search</h3>
-<p>Search does not open pages, rewrite snippets, or draft an answer. Fetching evidence is explicit: choose a result and request quoted passages with TinyFetch <code>highlights</code>. Opening more pages automatically would add latency and pass more untrusted text to the model before we know it's useful.</p>
-<div class="call"><strong>One server, one model call per eligible search.</strong> Vercel's <code>libfx</code> runs inside BiggerFish with no tools, stored conversation, shell, or OpenCode agent session. OpenCode remains an ordinary API client.</div>
+<h3>Choose what comes back</h3>
+<p><code>answer=true</code> asks Muse for a short brief and source quotes. <code>verify_answer=true</code> adds a second model's support check. <code>evidence=true</code> requests quotes alone. <code>followup=true</code> allows one more TinyFish query; Liquid screens any new sources. Default requests do none of these. Opening pages stays explicit through TinyFetch <code>highlights</code>.</p>
+<div class="call"><strong>The search server owns the model call.</strong> Vercel's <code>libfx</code> runs inside BiggerFish. It has no tools or stored conversation and does not start an OpenCode session. OpenCode remains an ordinary API client.</div>
 <p class="quiet">This report covers presets, live examples, costs, and how to read the Artificial Analysis estimate. Historical Liquid-only results are in the <a href="https://github.com/hffmnnj/biggerfish/blob/main/docs/DEMO.md">original demo</a>.</p>
 </section>
 
@@ -118,7 +118,7 @@ pre { background: #f2f5f3; border-left: 2px solid #91b4ab; padding: 7pt 9pt; whi
 <pre>USD = (uncached_input × 0.07 + cached_input × 0.002
        + output × 0.35) / 1,000,000</pre>
 <table>
-<caption>Six paired public queries per preset, 24 requests total. Wall time includes retrieval and ranking.</caption>
+<caption>Original ranking-only evaluation: six public queries per preset, 24 requests. Wall time includes retrieval and ranking.</caption>
 <thead><tr><th>Preset</th><th class="num">Wall p50</th><th class="num">Muse p50</th><th class="num">Mean Muse / search</th><th class="num">Muse / 1,000*</th></tr></thead>
 <tbody>
 <tr><td>Fast</td><td class="num">0.57 s</td><td class="num">—</td><td class="num">$0</td><td class="num">$0</td></tr>
@@ -131,7 +131,7 @@ pre { background: #f2f5f3; border-left: 2px solid #91b4ab; padding: 7pt 9pt; whi
 <p class="quiet">A timeout can still be billed by the upstream provider. Attempts with no token receipt are unknown, not free. Fast is $0 for Muse because no Muse request is sent.</p>
 <h3>Ranking on the same result page</h3>
 <table>
-<caption>24 held-out public queries on the live Balanced endpoint; timeouts kept in the denominator.</caption>
+<caption>Original same-pool ranking evaluation: 24 public queries on live Balanced, including timeouts.</caption>
 <thead><tr><th>Ranking</th><th class="num">Hit@1</th><th class="num">Hit@3</th><th class="num">MRR@10</th></tr></thead>
 <tbody>
 <tr><td>TinyFish order</td><td class="num">9/24</td><td class="num">13/24</td><td class="num">0.467</td></tr>
@@ -143,7 +143,7 @@ pre { background: #f2f5f3; border-left: 2px solid #91b4ab; padding: 7pt 9pt; whi
 <p>All three orders use the same candidates for each query. The first matching target URL determines its rank; a miss contributes zero. Valid alternatives may count as misses. This measures retrieval on a small set, not answer quality.</p>
 </section>
 
-<section>
+<section class="measurements">
 <header><b>BiggerFish / benchmark context</b><span>05 · Artificial Analysis</span></header>
 <h2>Reading the AA Search Index</h2>
 <p>Artificial Analysis measures how well the <em>same answering agent</em> performs when the search provider changes. Its Search Index averages three answer-quality scores equally:</p>
@@ -155,13 +155,61 @@ pre { background: #f2f5f3; border-left: 2px solid #91b4ab; padding: 7pt 9pt; whi
 <tr><td>AA-Omniscience</td><td>Answer accuracy on 600 private questions. Abstentions are allowed; the hallucination penalty does not enter this index.</td><td class="num">71.33</td></tr>
 </tbody>
 </table>
-<p>AA fixes its GPT-5.6 Luna (medium) answering model, Stirrup harness, top-10 search return, and text fetch with a 15-second timeout. It filters benchmark contamination and grades final answers. Its separate <em>Intelligence Index</em> compares general-purpose models across a different set of tasks.</p>
-<div class="call"><div class="score">≈71 / 100</div><strong>BiggerFish planning estimate, not a leaderboard measurement.</strong> The only numerical anchor is AA's measured TinyFish Search (web) score of 71.17. BiggerFish uses TinyFish candidates and can reorder them. Until we measure answer lift with a frozen reader on the same tasks, assume zero lift in the estimate. Improvement or regression is possible. No calibrated interval is available.</div>
-<p>Our target-hit and reciprocal-rank metrics answer a different question: how quickly a known source appears. They cannot be converted to AA scores. A fair next test swaps TinyFish and BiggerFish under the same reader and evaluation budgets on public DeepSearchQA and BrowseComp samples, then reports the scores by component. The private Omniscience split remains unavailable.</p>
+<p>AA fixes its GPT-5.6 Luna (medium) answering model, Stirrup runner, top-10 search return, and text fetch with a 15-second timeout. It filters benchmark contamination and grades final answers. It tests OpenAI's native generated-answer bundle separately. Its <em>Intelligence Index</em> is a different benchmark for general-purpose models.</p>
+<p>A known-source lookup measures how high a preselected page appears. It cannot be converted into the Search Index. Our answer comparison uses one reader across providers on 20 public DeepSearchQA and 12 public BrowseComp questions. We cannot reproduce AA's private Omniscience split, exact prompts, or hard BrowseComp subset.</p>
+<div class="call"><div class="score">69.0 / 100</div><strong>Conditional estimate for BiggerFish with follow-up. Current Balanced: 67.6.</strong>
+<p>Start at TinyFish’s official 71.17. Add one third of the paired public-component changes, assuming no private-component change. For the candidate: <code>71.167 + (1.82 − 8.33) / 3 = 69.0</code> after rounding. The transfer assumption is unverified, and the sample is too small to establish a ranking.</p></div>
+<p>Published AA comparators: Exa Auto Objective <b>82.36</b>, OpenAI Web Search Medium <b>74.40</b>, Firecrawl <b>73.49</b>, TinyFish Web <b>71.17</b>. BiggerFish is not on the leaderboard.</p>
 <ul class="sources">
 <li><a href="https://artificialanalysis.ai/methodology/search-api">Artificial Analysis: Search API methodology</a> and <a href="https://artificialanalysis.ai/agents/search-api">leaderboard</a> (TinyFish row measured August 31, 2026).</li>
 <li><a href="https://fx.sh/docs/lib">Vercel libfx embedding documentation</a> and OpenRouter’s <a href="https://openrouter.ai/liquid/d1.3">Liquid D1.3</a> and <a href="https://openrouter.ai/meta/muse-ember-1.1">Muse Ember 1.1</a> model pages.</li>
-<li><a href="https://huggingface.co/datasets/google/deepsearchqa">DeepSearchQA public dataset</a> and <a href="https://arxiv.org/abs/2104.08663">BEIR retrieval benchmark</a> for retrieval-metric precedent.</li>
+</ul>
+</section>
+
+<section class="measurements">
+<header><b>BiggerFish / paired evaluation</b><span>06 · provider results</span></header>
+<h2>What changed in the answers?</h2>
+<table>
+<caption>Same held-out questions. Failed tasks score zero; graded answers with a failed fetch still count.</caption>
+<thead><tr><th>Arm</th><th class="num">DeepSearchQA F1</th><th class="num">BrowseComp exact</th><th class="num">Search p50*</th></tr></thead>
+<tbody>
+<tr><td>TinyFish Web</td><td class="num">85.35%</td><td class="num">7/12</td><td class="num">0.99 s</td></tr>
+<tr><td>BiggerFish Balanced</td><td class="num">83.00%</td><td class="num">6/12</td><td class="num">2.46 s</td></tr>
+<tr><td>BiggerFish + one follow-up</td><td class="num">87.17%</td><td class="num">6/12</td><td class="num">3.69 s</td></tr>
+<tr><td>Exa Auto</td><td class="num">87.29%</td><td class="num">4/12</td><td class="num">0.53 s</td></tr>
+<tr><td>Firecrawl Web</td><td class="num">61.71%</td><td class="num">3/12</td><td class="num">3.14 s</td></tr>
+<tr><td>OpenAI native via OpenRouter</td><td class="num">91.33%</td><td class="num">9/12</td><td class="num">19.89 s*</td></tr>
+</tbody></table>
+<p class="quiet">*Successful search calls, excluding benchmark queue time. The separate OpenAI-native row measures the entire generated-answer request, including browsing and three completion-limit failures. It does not measure Codex OAuth <code>openai_websearch</code>.</p>
+<p>On the separate 24-query known-source test, Exa placed the target first 14 times, BiggerFish 12, TinyFish 8, and Firecrawl 7. That measures source placement instead of answers.</p>
+<h3>Keep follow-up opt-in</h3>
+<p>Of 86 candidate search calls, 44 attempted a follow-up. Seventeen added sources, for 32 new links in total. The follow-up raised DeepSearchQA F1 by 4.17 points versus current BiggerFish, left BrowseComp unchanged, and cost 1.23 seconds at median search latency. Against raw TinyFish, both public-component uncertainty bands include zero.</p>
+<h3>Why the results are provisional</h3>
+<p>We capped the common reader at three searches and six turns. The pinned-public fetch returned page text on only 28 of 234 attempts; blocked pages, redirects, and formats such as PDF were not opened. A paced repeat removed the 36 TinyFish 429s from the first run without changing fixtures. Full AI brief generation was tested separately from this retrieval comparison.</p>
+<p class="quiet">Public benchmark sources: <a href="https://huggingface.co/datasets/google/deepsearchqa">DeepSearchQA</a> and <a href="https://openai.com/index/browsecomp/">BrowseComp</a>.</p>
+</section>
+
+<section>
+<header><b>BiggerFish / academic search</b><span>07 · research from 2026</span></header>
+<h2>Research papers and cited briefs</h2>
+<p>Paper search returns authors, venue, indexed year, and citation count when the provider supplies them. Set both year bounds to 2026 to exclude undated or out-of-range rows. Publisher and arXiv dates can differ for the same work.</p>
+<pre>{"query":"Attribution, Citation, and Quotation: A Survey of Evidence-based Text Generation with Large Language Models",
+ "purpose":"How many papers did the survey analyze?",
+ "domain_type":"research_paper","pub_year_min":2026,"pub_year_max":2026,
+ "profile":"thorough","answer":true,"verify_answer":true}</pre>
+<div class="call">
+<strong>Generated example · verified live on the preview API</strong>
+<p>“The survey systematically analyzes 134 papers.”</p>
+<p><a href="https://aclanthology.org/2026.acl-long.1430/">Source</a>: “we systematically analyze 134 papers”.</p>
+</div>
+<p>One clear result was enough here. A paired replay of four such queries went from two verified briefs with snippets to four with complete publisher abstracts, supplied as fixed evidence. Automatic page reads are off. The optional D1.3 check took a median 217 ms and cost about $0.000005 across seven controlled drafts.</p>
+<p>Across four title and four aspect lookups, Exa Publication placed the target first eight times, BiggerFish seven, Firecrawl Research Index six, and Firecrawl academic web once.</p>
+<h3>What the 2026 papers suggest</h3>
+<ul class="sources">
+<li><a href="https://aclanthology.org/2026.acl-long.1430/">Attribution, Citation, and Quotation</a> (ACL, July): evaluate answer correctness and citation support separately. Valid quotation alone is insufficient.</li>
+<li><a href="https://aclanthology.org/2026.emnlp-main.2224/">Adaptive Reasoning for Efficient Generative Retrieval</a> (EMNLP, October): spend more reasoning only when the query calls for it. The paper reports non-trivial reasoning on 37.1% of its queries.</li>
+<li><a href="https://aclanthology.org/2026.findings-emnlp.1617/">Learning When to Think</a> (Findings of EMNLP, October): compare the value of extra reasoning against its latency, not just the final retrieval score.</li>
+<li><a href="https://arxiv.org/abs/2608.15624">MAPLE</a> (arXiv, August): a paper may be easy to find by its title and hard to find by methodology or findings. Test more than title lookups.</li>
 </ul>
 </section>
 </body>
