@@ -59,7 +59,9 @@ type Bucket = {
   kind: string; scheduled: number; graded: number; partial: number; failed: number; ungraded: number; scoreSum: number;
   wall: number[]; searches: number; fetches: number; searchDur: number[]; searchQueue: number[]; searchErrors: number;
   fetchDur: number[]; fetchErrors: number; observedCost: number; observedKnown: number; observedUnknown: number;
-  museCost: number; museKnown: number; museUnknown: number; firecrawlCredits: number; firecrawlKnown: number; firecrawlUnknown: number;
+  aiCost: number; aiKnown: number; aiUnknown: number; plannerCost: number; plannerKnown: number; plannerUnknown: number;
+  enrichSearches: number; enrichPagesRequested: number; enrichPagesOk: number; enrichNativePages: number; enrichLlmsFound: number;
+  firecrawlCredits: number; firecrawlKnown: number; firecrawlUnknown: number;
 };
 type ArmStat = { tasks: Map<string, Task>; missing: number; buckets: Map<string, Bucket>; scores: Map<string, number> };
 const armStats = new Map<string, ArmStat>(), armTasks = new Map<string, Map<string, Task>>(arms.map(arm => [arm, new Map()])), kindById = new Map<string, string>();
@@ -82,7 +84,9 @@ function bucketFor(stat: ArmStat, kind: string): Bucket {
   if (existing) return existing;
   const bucket: Bucket = { kind, scheduled: 0, graded: 0, partial: 0, failed: 0, ungraded: 0, scoreSum: 0, wall: [], searches: 0, fetches: 0,
     searchDur: [], searchQueue: [], searchErrors: 0, fetchDur: [], fetchErrors: 0, observedCost: 0, observedKnown: 0, observedUnknown: 0,
-    museCost: 0, museKnown: 0, museUnknown: 0, firecrawlCredits: 0, firecrawlKnown: 0, firecrawlUnknown: 0 };
+    aiCost: 0, aiKnown: 0, aiUnknown: 0, plannerCost: 0, plannerKnown: 0, plannerUnknown: 0,
+    enrichSearches: 0, enrichPagesRequested: 0, enrichPagesOk: 0, enrichNativePages: 0, enrichLlmsFound: 0,
+    firecrawlCredits: 0, firecrawlKnown: 0, firecrawlUnknown: 0 };
   stat.buckets.set(kind, bucket); return bucket;
 }
 let unaccountedMissing = 0, ungradedTotal = 0;
@@ -122,7 +126,7 @@ if (unaccountedMissing) incompleteReasons.push(`unaccounted_missing=${unaccounte
 if (ungradedTotal) incompleteReasons.push(`ungraded=${ungradedTotal}`);
 if (incompleteReasons.length && !allowIncomplete) fail(`incomplete evidence (${incompleteReasons.join(", ")}); pass --allow-incomplete to label observed-only scores`);
 
-const NOT_ATTEMPTED_MUSE = new Set(["disabled_by_request", "disabled_by_server", "too_few_results", "openrouter_key_missing", "liquid_unavailable", "busy"]);
+const NOT_ATTEMPTED_AI = new Set(["disabled_by_request", "disabled_by_server", "too_few_results", "openrouter_key_missing", "liquid_unavailable", "busy"]);
 function stageCost(stage: Obj): number | null {
   const usage = isObj(stage.usage) ? stage.usage : null, ranking = isObj(stage.ranking) ? stage.ranking : null;
   const primary = nonneg(stage.cost_usd) ?? nonneg(usage?.cost) ?? nonneg(ranking && isObj(ranking.usage) ? ranking.usage.cost : null);
@@ -143,11 +147,24 @@ for (const stage of records) {
     if (isNum(stage.queue_ms)) bucket.searchQueue.push(stage.queue_ms);
     if (stage.status === "failed") bucket.searchErrors++;
     addObserved(bucket, stageCost(stage));
-    const muse = isObj(stage.ranking) && isObj(stage.ranking.muse) ? stage.ranking.muse : null;
-    if (muse) {
-      const estimate = nonneg(isObj(muse.usage) ? muse.usage.estimated_cost_usd : null);
-      if (estimate !== null) { bucket.museCost += estimate; bucket.museKnown++; }
-      else if (!NOT_ATTEMPTED_MUSE.has(String(muse.reason))) bucket.museUnknown++;
+    const ai = isObj(stage.ranking) && isObj(stage.ranking.ai) ? stage.ranking.ai : isObj(stage.ranking) && isObj(stage.ranking.muse) ? stage.ranking.muse : null;
+    if (ai) {
+      const estimate = nonneg(isObj(ai.usage) ? ai.usage.estimated_cost_usd : null);
+      if (estimate !== null) { bucket.aiCost += estimate; bucket.aiKnown++; }
+      else if (!NOT_ATTEMPTED_AI.has(String(ai.reason))) bucket.aiUnknown++;
+    }
+    const planner = isObj(stage.ranking) && isObj(stage.ranking.query_plan) ? stage.ranking.query_plan : null;
+    if (planner && planner.reason === "planned") {
+      const estimate = nonneg(planner.cost_usd);
+      if (estimate !== null) { bucket.plannerCost += estimate; bucket.plannerKnown++; } else bucket.plannerUnknown++;
+    }
+    const enrichment = isObj(stage.ranking) && isObj(stage.ranking.enrichment) ? stage.ranking.enrichment : null;
+    if (enrichment && enrichment.enabled === true) {
+      bucket.enrichSearches++;
+      bucket.enrichPagesRequested += nonneg(enrichment.pages_requested) ?? 0;
+      bucket.enrichPagesOk += nonneg(enrichment.pages_ok) ?? 0;
+      bucket.enrichNativePages += nonneg(enrichment.native_fallback_pages) ?? 0;
+      bucket.enrichLlmsFound += nonneg(enrichment.llms_found) ?? 0;
     }
     if (stage.arm === "firecrawl") {
       const credits = nonneg(stage.usage) ?? nonneg(isObj(stage.usage) ? stage.usage.creditsUsed : null) ?? nonneg(stage.creditsUsed);
@@ -195,8 +212,11 @@ function summarizeBucket(bucket: Bucket): Obj {
   output.fetches = { total: bucket.fetches, per_task_mean: scheduled ? round(bucket.fetches / scheduled, 3) : null,
     non_ok: bucket.fetchErrors, duration_ms: timing(bucket.fetchDur) };
   output.cost = { observed_usd: round(bucket.observedCost, 10), observed_known: bucket.observedKnown, observed_unknown: bucket.observedUnknown,
-    muse_estimated_usd: round(bucket.museCost, 10), muse_known: bucket.museKnown, muse_unknown: bucket.museUnknown,
+    ai_estimated_usd: round(bucket.aiCost, 10), ai_known: bucket.aiKnown, ai_unknown: bucket.aiUnknown,
+    planner_estimated_usd: round(bucket.plannerCost, 10), planner_known: bucket.plannerKnown, planner_unknown: bucket.plannerUnknown,
     firecrawl_credits: round(bucket.firecrawlCredits, 4), firecrawl_known: bucket.firecrawlKnown, firecrawl_unknown: bucket.firecrawlUnknown };
+  output.enrichment = { searches: bucket.enrichSearches, pages_requested: bucket.enrichPagesRequested, pages_ok: bucket.enrichPagesOk,
+    native_fallback_pages: bucket.enrichNativePages, llms_found: bucket.enrichLlmsFound };
   return output;
 }
 const armsOut: Obj = {};
