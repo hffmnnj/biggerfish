@@ -1,14 +1,16 @@
+import { createAnswerCheck } from "./answer-check.ts";
 import type { ServerConfig } from "./config.ts";
 import { AUTHORITY_WEIGHT, MODEL_ID, MUSE_MODEL_ID, RELEVANCE_WEIGHT, RERANK_RUBRIC } from "./config.ts";
 import { errorBody, HttpError, RequestAbortedError } from "./errors.ts";
+import { createFollowupSearch, followupReceipt, supportsFollowup, type FollowupReceipt } from "./followup.ts";
 import type { LoadedKeys } from "./keys.ts";
-import { applyMuse, createMuseReranker, museReceipt, type MuseReceipt } from "./muse.ts";
+import { applyMuse, createMuseReranker, museReceipt, snippetAnswer, snippetEvidence, type EvidenceQuote, type MuseReceipt, type SearchAnswer } from "./muse.ts";
 import { SEARCH_PRESETS } from "./presets.ts";
 import { disabledReceipt, prepareResults, rerankResults, type DecisionEvidence, type RankingReceipt } from "./rerank.ts";
 import { fetchTinyfish, searchTinyfish } from "./tinyfish.ts";
 import { fetchInputFromJson, parseSearchInput, queryParamsToObject } from "./validate.ts";
 
-export const SERVICE_VERSION = "0.2.0";
+export const SERVICE_VERSION = "0.3.0";
 
 export interface HandlerOptions {
   config: ServerConfig;
@@ -66,11 +68,19 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
   const now = options.now ?? (() => Date.now());
   const logEvent = options.logEvent ?? ((event: Record<string, unknown>) => console.error(JSON.stringify(event)));
   const suggestWithMuse = createMuseReranker(fetchImpl);
+  const searchFollowup = createFollowupSearch(config, fetchImpl, now);
+  const checkAnswer = createAnswerCheck(config, fetchImpl);
 
   async function handleSearch(request: Request, rawInput: unknown): Promise<Response> {
     const input = parseSearchInput(rawInput);
+    if (input.verify_answer && !input.answer) {
+      throw new HttpError(400, "invalid_request", "verify_answer requires answer=true");
+    }
     const profile = input.profile ?? config.searchProfile;
     const preset = SEARCH_PRESETS[profile];
+    const wantsFollowup = input.followup ?? config.followupMode === "on";
+    const allowFollowup = wantsFollowup && config.followupMode !== "off" && !!preset &&
+      config.museEnabled && config.rerankEnabled && supportsFollowup(input);
     if ((input.reasoning !== undefined || input.context_chars !== undefined) && (!preset || !input.rerank)) {
       throw new HttpError(400, "invalid_request", "reasoning and context_chars require a Muse search profile and rerank=true");
     }
@@ -86,6 +96,11 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
     let results = prepared;
     let receipt: RankingReceipt;
     let muse: MuseReceipt;
+    let evidence: EvidenceQuote[] = [];
+    let answer: SearchAnswer = { status: "unavailable" };
+    let followup: FollowupReceipt | undefined = wantsFollowup
+      ? followupReceipt(config.followupMode === "off" ? "off" : allowFollowup ? "unavailable" : "unsupported_request")
+      : undefined;
     if (!input.rerank) {
       receipt = disabledReceipt("disabled_by_request");
       muse = museReceipt("disabled_by_request");
@@ -123,6 +138,9 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
           timeoutMs: Math.min(config.museTimeoutMs ?? preset.timeoutMs, preset.timeoutMs),
         },
         signal: AbortSignal.any([request.signal, controller.signal]),
+        allowFollowup,
+        allowEvidence: input.evidence,
+        allowAnswer: input.answer,
       }) : undefined;
       const outcome = await liquid.catch(async (error: unknown) => {
         controller.abort();
@@ -133,13 +151,33 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
       receipt = outcome.receipt;
       results = outcome.results;
       if (suggestion) {
-        const refined = applyMuse(outcome, await suggestion);
+        const plan = await suggestion;
+        const refined = applyMuse(outcome, plan);
         results = refined.results;
         muse = refined.muse;
         logEvent({ event: "biggerfish.muse", ...muse });
+        if (allowFollowup) {
+          const expanded = await searchFollowup({
+            input, first: results, ranking: receipt, rewrite: plan.followup,
+            tinyfishKey: keys.tinyfish, openRouterKey: keys.openrouter, signal: request.signal,
+          });
+          results = expanded.results;
+          followup = expanded.receipt;
+          const { query: _query, ...safe } = followup;
+          logEvent({ event: "biggerfish.followup", ...safe });
+        }
+        if (input.evidence) evidence = snippetEvidence(results, plan.quotes ?? []);
+        if (input.answer && outcome.receipt.applied) answer = snippetAnswer(results, plan);
       } else {
         muse = museReceipt(!config.museEnabled ? "disabled_by_server" : "disabled_by_request");
       }
+    }
+    let answerCheck: Awaited<ReturnType<typeof checkAnswer>>["receipt"] | undefined;
+    if (input.verify_answer && answer.status === "ready") {
+      const checked = await checkAnswer(answer, input.query, keys.openrouter, request.signal);
+      answer = checked.answer;
+      answerCheck = checked.receipt;
+      logEvent({ event: "biggerfish.answer_check", ...answerCheck });
     }
     if (request.signal.aborted) throw new RequestAbortedError();
     return jsonResponse({
@@ -147,7 +185,10 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
       results,
       total_results: upstream.total_results,
       page: upstream.page,
-      ranking: { ...receipt, profile, muse },
+      ranking: { ...receipt, profile, muse, ...(followup ? { followup } : {}) },
+      ...(input.evidence ? { evidence } : {}),
+      ...(input.answer ? { answer } : {}),
+      ...(answerCheck ? { answer_check: answerCheck } : {}),
     });
   }
 
@@ -183,6 +224,7 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
         weights: { relevance: RELEVANCE_WEIGHT, authority: AUTHORITY_WEIGHT },
         rerank_enabled: config.rerankEnabled,
         rerank_available: Boolean(config.rerankEnabled && keys.openrouter),
+        followup_mode: config.followupMode,
         muse: {
           model: MUSE_MODEL_ID,
           harness: "libfx",

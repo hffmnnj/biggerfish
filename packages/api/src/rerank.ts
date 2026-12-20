@@ -100,6 +100,24 @@ function clip(value: unknown, max: number): string | undefined {
   return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max - 1)}…`;
 }
 
+function rankingUrl(raw: string): string | undefined {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return;
+    url.username = "";
+    url.password = "";
+    url.hash = "";
+    for (const key of [...url.searchParams.keys()]) {
+      if (/(?:token|apikey|api[_-]key|secret|password|auth|signature|credential|session|^key$|user[_-]?id|x-amz-|x-goog-)/i.test(key)) {
+        url.searchParams.delete(key);
+      }
+    }
+    return clip(url.toString(), 600);
+  } catch {
+    return;
+  }
+}
+
 function baseReceipt(reason: RankingReason, latencyMs: number, usage: RankingUsage = emptyUsage()): RankingReceipt {
   const applied = reason === "reranked";
   return {
@@ -130,7 +148,7 @@ function stateResult(result: SearchResult): Record<string, unknown> {
   const state: Record<string, unknown> = {};
   const title = clip(result.title, 300);
   if (title) state.title = title;
-  const url = clip(result.url, 600);
+  const url = rankingUrl(result.url);
   if (url) state.url = url;
   const site = clip(result.site_name ?? result.publisher, 200);
   if (site) state.site = site;
@@ -200,7 +218,7 @@ function parseProbabilityDistribution(value: unknown, levels: number): number[] 
   return probabilities;
 }
 
-function parseScoreAnswer(value: unknown, levels: number): ParsedScore | undefined {
+export function parseScoreAnswer(value: unknown, levels: number): ParsedScore | undefined {
   if (!isObject(value) || value.type !== "score") return undefined;
   const probabilities = parseProbabilityDistribution(value.probabilities, levels);
   if (!probabilities) return undefined;
@@ -209,7 +227,7 @@ function parseScoreAnswer(value: unknown, levels: number): ParsedScore | undefin
   return { expected, probabilities };
 }
 
-function parseUsage(value: unknown): RankingUsage {
+export function parseUsage(value: unknown): RankingUsage {
   if (!isObject(value)) return emptyUsage();
   const token = (key: string): number | null => {
     const raw = value[key];

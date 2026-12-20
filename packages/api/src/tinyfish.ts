@@ -16,6 +16,7 @@ export interface SearchResult {
   pdf_url?: string;
   thumbnail_url?: string;
   original_position?: number;
+  followup_position?: number;
   [key: string]: unknown;
 }
 
@@ -42,7 +43,7 @@ function abortedError(): RequestAbortedError {
   return new RequestAbortedError();
 }
 
-async function requestWithTimeout(url: string, init: RequestInit, options: CallOptions): Promise<Response> {
+async function requestJsonWithTimeout(url: string, init: RequestInit, options: CallOptions, label: "search" | "fetch"): Promise<unknown> {
   if (options.signal?.aborted) throw abortedError();
   const controller = new AbortController();
   let timedOut = false;
@@ -53,7 +54,16 @@ async function requestWithTimeout(url: string, init: RequestInit, options: CallO
   const onAbort = () => controller.abort();
   options.signal?.addEventListener("abort", onAbort, { once: true });
   try {
-    return await options.fetchImpl(url, { ...init, signal: controller.signal, redirect: "error" });
+    const response = await options.fetchImpl(url, { ...init, signal: controller.signal, redirect: "error" });
+    if (!response.ok) return await upstreamError(response, label);
+    try {
+      const body: unknown = await response.json();
+      controller.signal.throwIfAborted();
+      return body;
+    } catch (error) {
+      if (controller.signal.aborted) throw error;
+      throw new HttpError(502, "tinyfish_invalid_response", "TinyFish returned invalid JSON");
+    }
   } catch (error) {
     if (options.signal?.aborted) throw abortedError();
     if (timedOut) throw new HttpError(504, "tinyfish_timeout", "TinyFish request timed out");
@@ -66,28 +76,26 @@ async function requestWithTimeout(url: string, init: RequestInit, options: CallO
 }
 
 async function upstreamError(response: Response, label: string): Promise<never> {
-  let upstreamCode: unknown;
-  let upstreamMessage: unknown;
-  try {
-    const body = await response.json() as { error?: { code?: unknown; message?: unknown } };
-    upstreamCode = body?.error?.code;
-    upstreamMessage = body?.error?.message;
-  } catch {
-    // Ignore unparseable upstream error bodies.
+  if (response.status === 403) {
+    let upstreamCode: unknown;
+    try {
+      const body = await response.json() as { error?: { code?: unknown } };
+      upstreamCode = body?.error?.code;
+    } catch {
+      // An unparseable body is still a forbidden response.
+    }
+    if (upstreamCode === "INSUFFICIENT_CREDITS") {
+      throw new HttpError(502, "tinyfish_insufficient_credits", "TinyFish wallet balance is insufficient");
+    }
+    throw new HttpError(502, "tinyfish_forbidden", "TinyFish rejected the request");
   }
-  const message = typeof upstreamMessage === "string" && upstreamMessage.trim()
-    ? upstreamMessage.trim().slice(0, 400)
-    : `${label} request failed with status ${response.status}`;
+  void response.body?.cancel().catch(() => {});
   const retryAfter = response.headers.get("retry-after") ?? undefined;
-  if (response.status === 429) throw new HttpError(429, "tinyfish_rate_limited", message, { retryAfter });
-  if (response.status === 400 || response.status === 422) throw new HttpError(400, "tinyfish_invalid_request", message);
+  if (response.status === 429) throw new HttpError(429, "tinyfish_rate_limited", "TinyFish rate limited the request", { retryAfter });
+  if (response.status === 400 || response.status === 422) throw new HttpError(400, "tinyfish_invalid_request", "TinyFish rejected the search or fetch parameters");
   if (response.status === 401) throw new HttpError(502, "tinyfish_auth_failed", "TinyFish rejected the configured API key");
   if (response.status === 402) throw new HttpError(502, "tinyfish_insufficient_credits", "TinyFish wallet balance is insufficient");
-  if (response.status === 403) {
-    const code = upstreamCode === "INSUFFICIENT_CREDITS" ? "tinyfish_insufficient_credits" : "tinyfish_forbidden";
-    throw new HttpError(502, code, message);
-  }
-  if (response.status === 503) throw new HttpError(503, "tinyfish_unavailable", message, { retryAfter });
+  if (response.status === 503) throw new HttpError(503, "tinyfish_unavailable", "TinyFish is unavailable", { retryAfter });
   throw new HttpError(502, "tinyfish_upstream_error", `TinyFish ${label} failed with status ${response.status}`);
 }
 
@@ -111,7 +119,11 @@ function searchQueryString(input: SearchInput): string {
   return params.toString();
 }
 
-function normalizeResult(raw: unknown, index: number): SearchResult {
+function count(value: unknown, max = Number.MAX_SAFE_INTEGER): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= max ? value : undefined;
+}
+
+function normalizeResult(raw: unknown, index: number, paper: boolean): SearchResult {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new HttpError(502, "tinyfish_invalid_response", "TinyFish returned a malformed search result");
   }
@@ -124,6 +136,12 @@ function normalizeResult(raw: unknown, index: number): SearchResult {
   };
   if (typeof item.snippet !== "string") delete result.snippet;
   if (typeof item.site_name !== "string") delete result.site_name;
+  delete result.followup_position;
+  if (paper) {
+    // TinyFish's paper results use year and cited_by_count; expose our public field names as well.
+    result.pub_year = count(item.year, 9999) ?? count(item.pub_year, 9999);
+    result.citation_count = count(item.cited_by_count) ?? count(item.citation_count);
+  }
   return result;
 }
 
@@ -134,20 +152,10 @@ export async function searchTinyfish(
   options: CallOptions,
 ): Promise<SearchResponse> {
   const url = `${endpoint}?${searchQueryString(input)}`;
-  const response = await requestWithTimeout(url, {
+  const body = await requestJsonWithTimeout(url, {
     method: "GET",
     headers: { "X-API-Key": apiKey, Accept: "application/json" },
-  }, options);
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => {});
-    await upstreamError(response, "search");
-  }
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    throw new HttpError(502, "tinyfish_invalid_response", "TinyFish returned invalid JSON");
-  }
+  }, options, "search");
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw new HttpError(502, "tinyfish_invalid_response", "TinyFish returned a malformed search response");
   }
@@ -155,12 +163,17 @@ export async function searchTinyfish(
   if (!Array.isArray(object.results)) {
     throw new HttpError(502, "tinyfish_invalid_response", "TinyFish response is missing results");
   }
-  const results = object.results.map(normalizeResult);
+  const paper = input.domain_type === "research_paper";
+  const normalized = object.results.map((row, index) => normalizeResult(row, index, paper));
+  const results = paper && (input.pub_year_min !== undefined || input.pub_year_max !== undefined)
+    ? normalized.filter(row => row.pub_year !== undefined &&
+      row.pub_year >= (input.pub_year_min ?? 0) && row.pub_year <= (input.pub_year_max ?? 9999))
+    : normalized;
   return {
     query: typeof object.query === "string" ? object.query : input.query,
     results,
     total_results: typeof object.total_results === "number" && Number.isFinite(object.total_results)
-      ? object.total_results : results.length,
+      ? object.total_results : normalized.length,
     page: typeof object.page === "number" && Number.isFinite(object.page) ? object.page : (input.page ?? 0),
   };
 }
@@ -171,21 +184,11 @@ export async function fetchTinyfish(
   endpoint: string,
   options: CallOptions,
 ): Promise<FetchResponse> {
-  const response = await requestWithTimeout(endpoint, {
+  const body = await requestJsonWithTimeout(endpoint, {
     method: "POST",
     headers: { "X-API-Key": apiKey, "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify(input),
-  }, options);
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => {});
-    await upstreamError(response, "fetch");
-  }
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    throw new HttpError(502, "tinyfish_invalid_response", "TinyFish returned invalid JSON");
-  }
+  }, options, "fetch");
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw new HttpError(502, "tinyfish_invalid_response", "TinyFish returned a malformed fetch response");
   }

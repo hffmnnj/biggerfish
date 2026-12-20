@@ -3,6 +3,7 @@ import type { FetchResponse, SearchResponse, SearchResult } from "./client.ts";
 function compactResult(result: SearchResult): Record<string, unknown> {
   const compact: Record<string, unknown> = { position: result.position, url: result.url };
   if (typeof result.original_position === "number") compact.original_position = result.original_position;
+  if (typeof result.followup_position === "number") compact.followup_position = result.followup_position;
   if (typeof result.title === "string") compact.title = result.title;
   if (typeof result.site_name === "string") compact.site_name = result.site_name;
   if (typeof result.snippet === "string") compact.snippet = result.snippet;
@@ -23,6 +24,9 @@ export interface SearchToolOutput extends Record<string, unknown> {
   total_results: number;
   page: number;
   ranking: "enhanced" | "native";
+  followup?: { attempted: boolean; added: number; reason: string };
+  evidence?: SearchResponse["evidence"];
+  answer?: SearchResponse["answer"];
 }
 
 export function searchOutput(response: SearchResponse): SearchToolOutput {
@@ -32,6 +36,13 @@ export function searchOutput(response: SearchResponse): SearchToolOutput {
     total_results: response.total_results,
     page: response.page,
     ranking: response.ranking.applied ? "enhanced" : "native",
+    ...(response.ranking.followup ? { followup: {
+      attempted: response.ranking.followup.attempted,
+      added: response.ranking.followup.added,
+      reason: response.ranking.followup.reason,
+    } } : {}),
+    ...(response.evidence ? { evidence: response.evidence } : {}),
+    ...(response.answer ? { answer: response.answer } : {}),
   };
 }
 
@@ -43,6 +54,18 @@ function clip(value: string, max: number): string {
 export function searchContent(response: SearchResponse): string {
   const state = response.ranking.applied ? "BiggerFish reranked" : "native TinyFish order";
   const lines = [`${response.results.length} result(s) for "${response.query}" — ${state}.`];
+  if (response.ranking.followup?.added) lines.push(`${response.ranking.followup.added} additional source(s) from one follow-up search.`);
+  if (response.answer?.status === "ready") {
+    lines.push(response.answer.verification === "liquid_support"
+      ? "Generated brief with snippet support checked (pages not checked):"
+      : "Generated brief from initial search snippets (pages not checked):");
+    for (const part of response.answer.parts) lines.push(`   ${part.text} [result ${part.citation.position}]`);
+  } else if (response.answer?.status === "insufficient_evidence") {
+    lines.push("Search snippets did not support a brief answer.");
+  } else if (response.answer?.status === "unavailable") {
+    lines.push("Generated brief unavailable for this search.");
+  }
+  for (const evidence of response.evidence ?? []) lines.push(`   Snippet quote from result ${evidence.position}: ${evidence.quote}`);
   for (const result of response.results) {
     lines.push(`${result.position}. ${result.title || result.url}`);
     lines.push(`   ${result.url}`);

@@ -4,7 +4,7 @@ Status: version 2 (`biggerfish-rerank-v2`), 2026-12-19. The Liquid D1.3 release 
 
 ## What changes
 
-TinyFish returns a page of up to 10 ranked results. BiggerFish preserves that candidate set and reorders only the first `MAX_RERANK_RESULTS` (12) when the model returns valid judgments. Original TinyFish order is retained as `original_position` and as the stable tie-break. Results beyond 12 are appended in native order.
+TinyFish returns a page of ranked results. For an ordinary search, BiggerFish preserves that candidate set and reorders only the first `MAX_RERANK_RESULTS` (12) when the model returns valid judgments. Original TinyFish order is retained as `original_position` and as the stable tie-break. Results beyond 12 are appended in native order. An explicit paper year range filters the indexed year before ranking; a failed or disabled optional follow-up never changes the eligible initial results.
 
 ## Inputs and questions
 
@@ -65,4 +65,4 @@ The API runs a Vercel `libfx` in-memory engine alongside Liquid. Muse compares e
 
 The engine has no tools, persistence, or access to page URLs as actions. It can make at most one OpenRouter completion, and a saturated process skips Muse rather than queuing. Its deadline includes reading model output. On errors or invalid output, Liquid's result order is unchanged. On a Liquid failure, Muse is cancelled if still running and TinyFish's original order is returned.
 
-`balanced` uses Muse by default. See the [API README](../packages/api/README.md) for the four presets and settings. Page extraction is still explicit through `/v1/fetch`; BiggerFish does not return generated answers or summaries in search results.
+`balanced` uses Muse by default. See the [API README](../packages/api/README.md) for the four presets and settings. A normal search returns a ranked list. A caller can request a generated brief with snippet quotes, exact quotes alone, or one bounded follow-up query. Page extraction is still explicit through `/v1/fetch`.

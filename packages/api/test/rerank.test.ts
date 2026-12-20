@@ -78,6 +78,16 @@ describe("decision request construction", () => {
     expect(serialized).not.toContain("tf-test");
   });
 
+  test("does not send URL credentials or tracking identifiers matching the secret field policy", () => {
+    const raw = "https://user:test-password@example.com/guide?q=sqlite&UserID=test-id&token=test-token#test-fragment";
+    const [result] = rawResults();
+    const changed = { ...result!, url: raw };
+    const payload = buildDecisionRequest("sqlite", undefined, [changed, { ...changed, url: "ftp://example.com" }]);
+    expect(payload.state.results.r1?.url).toBe("https://example.com/guide?q=sqlite");
+    expect(payload.state.results.r2).not.toHaveProperty("url");
+    expect(changed.url).toBe(raw);
+  });
+
   test("uses a default intent when purpose is absent and truncates oversized snippets", () => {
     const results = rawResults();
     results[0] = { ...results[0]!, snippet: "x".repeat(2000) };

@@ -46,7 +46,9 @@ Wraps `GET /v1/search`. Required: `query`. Optional: `purpose`, `location`, `lan
 
 Choose `profile: "fast" | "balanced" | "thorough" | "deep"` or omit it for the server default (`balanced`). `reasoning` and `context_chars` override a Muse-enabled preset. The API owns and runs the Vercel `libfx` harness; the plugin starts no agent or model session and holds no model credentials.
 
-Returns compact results (position, original_position, title, url, site_name, snippet, date and optional publication fields), plus a readable text rendering. Ranking model details, probabilities, and credentials are not returned to the model; the tool reports only whether results are reranked or native TinyFish order.
+Use `answer: true` for a short generated brief citing the initial snippets, `evidence: true` for verbatim snippet quotes, or `followup: true` to allow one query refinement. Add `verify_answer: true` when you want a second model to check whether the quotes support the brief. None of these opens pages. For a 2026 paper search, pass `domain_type: "research_paper", pub_year_min: 2026, pub_year_max: 2026`.
+
+Returns compact results (position, original_position, title, url, site_name, snippet, date and optional publication fields), plus readable text. The tool can show how many sources a follow-up added. It does not return ranking model details, probabilities, generated follow-up queries, or model costs.
 
 ### `tools.biggerfish.fetch_content`
 

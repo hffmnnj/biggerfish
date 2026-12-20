@@ -234,6 +234,40 @@ describe("GET and POST /v1/search", () => {
     expect(JSON.parse(deniedText).error.code).toBe("tinyfish_auth_failed");
   });
 
+  test("paper year bounds exclude unverified and out-of-range rows and normalize metadata", async () => {
+    const { fetchImpl, calls } = fakeFetch({
+      tinyfish: () => jsonResponse(searchResponse([
+        { position: 1, title: "Old paper", url: "https://papers.example/old", year: 2025 },
+        { position: 2, title: "Current paper", url: "https://papers.example/current", year: 2026, cited_by_count: 13 },
+        { position: 3, title: "Unconfirmed date", url: "https://papers.example/unknown", year: "2026" },
+      ])),
+    });
+    const { handler } = handlerWith(fetchImpl);
+    const response = await handler(new Request(`${base}/v1/search?query=test&domain_type=research_paper&pub_year_min=2026&pub_year_max=2026&rerank=false`));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      results: [{ title: "Current paper", position: 1, original_position: 1, pub_year: 2026, citation_count: 13 }],
+      total_results: 3,
+    });
+    expect(new URL(calls[0]!.url).searchParams.get("pub_year_min")).toBe("2026");
+    expect(new URL(calls[0]!.url).searchParams.get("pub_year_max")).toBe("2026");
+  });
+
+  test("TinyFish body reads share the request timeout", async () => {
+    const fetchImpl = fakeFetch({
+      tinyfish: (_url, init) => new Response(new ReadableStream({
+        start(controller) {
+          init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason), { once: true });
+          controller.enqueue(new TextEncoder().encode('{"results":'));
+        },
+      })),
+    }).fetchImpl;
+    const { handler } = handlerWith(fetchImpl, { config: testConfig({ searchTimeoutMs: 25 }) });
+    const response = await handler(new Request(`${base}/v1/search?query=test`));
+    expect(response.status).toBe(504);
+    expect((await response.json()).error.code).toBe("tinyfish_timeout");
+  });
+
   test("returns validation errors without calling upstream", async () => {
     const { fetchImpl, calls } = fakeFetch({});
     const { handler } = handlerWith(fetchImpl);

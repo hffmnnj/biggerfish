@@ -23,6 +23,10 @@ export interface SearchInput {
   profile?: SearchProfile;
   reasoning?: MuseReasoning;
   context_chars?: number;
+  followup?: boolean;
+  evidence?: boolean;
+  answer?: boolean;
+  verify_answer?: boolean;
 }
 
 export interface FetchInput {
@@ -50,7 +54,7 @@ export interface FetchInput {
 const SEARCH_KEYS = new Set([
   "query", "purpose", "location", "language", "include_domains", "exclude_domains", "domain_type",
   "after_date", "before_date", "recency_minutes", "pub_year_min", "pub_year_max", "page",
-  "include_thumbnail", "fetch", "rerank", "profile", "reasoning", "context_chars",
+  "include_thumbnail", "fetch", "rerank", "profile", "reasoning", "context_chars", "followup", "evidence", "answer", "verify_answer",
 ]);
 
 const FETCH_KEYS = new Set([
@@ -204,6 +208,10 @@ export function parseSearchInput(raw: unknown): SearchInput {
     profile,
     reasoning,
     context_chars: integerField(input.context_chars, "context_chars", MIN_CONTEXT_CHARS, MAX_CONTEXT_CHARS),
+    followup: booleanField(input.followup, "followup"),
+    evidence: booleanField(input.evidence, "evidence"),
+    answer: booleanField(input.answer, "answer"),
+    verify_answer: booleanField(input.verify_answer, "verify_answer"),
   };
 }
 

@@ -10,6 +10,7 @@ export function testConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     configDir: "/nonexistent-biggerfish-test",
     rerankEnabled: true,
     museEnabled: true,
+    followupMode: "opt-in",
     searchProfile: "fast",
     museTimeoutMs: 1000,
     decisionTimeoutMs: 1000,

@@ -27,6 +27,7 @@ export interface ServerConfig {
   configDir: string;
   rerankEnabled: boolean;
   museEnabled: boolean;
+  followupMode: "off" | "opt-in" | "on";
   searchProfile: SearchProfile;
   museTimeoutMs?: number;
   decisionTimeoutMs: number;
@@ -62,6 +63,10 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   if (museMode !== "on" && museMode !== "off") {
     throw new Error("BIGGERFISH_MUSE must be 'on' or 'off'");
   }
+  const followupMode = env.BIGGERFISH_FOLLOWUP?.trim().toLowerCase() || "opt-in";
+  if (followupMode !== "off" && followupMode !== "opt-in" && followupMode !== "on") {
+    throw new Error("BIGGERFISH_FOLLOWUP must be 'off', 'opt-in', or 'on'");
+  }
   const searchProfile = env.BIGGERFISH_SEARCH_PROFILE?.trim() || DEFAULT_SEARCH_PROFILE;
   if (!isSearchProfile(searchProfile)) {
     throw new Error("BIGGERFISH_SEARCH_PROFILE must be fast, balanced, thorough, or deep");
@@ -72,6 +77,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     configDir,
     rerankEnabled: rerankSetting !== "off",
     museEnabled: museMode !== "off",
+    followupMode,
     searchProfile,
     museTimeoutMs: env.BIGGERFISH_MUSE_TIMEOUT_MS ? integerEnv(env, "BIGGERFISH_MUSE_TIMEOUT_MS", 7_000, 250, 7_000) : undefined,
     decisionTimeoutMs: integerEnv(env, "BIGGERFISH_DECISION_TIMEOUT_MS", DEFAULT_DECISION_TIMEOUT_MS, 250, 30_000),

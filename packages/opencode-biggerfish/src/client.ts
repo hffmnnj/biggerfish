@@ -22,11 +22,16 @@ export interface SearchInput {
   profile?: "fast" | "balanced" | "thorough" | "deep";
   reasoning?: "minimal" | "low" | "medium";
   context_chars?: number;
+  followup?: boolean;
+  evidence?: boolean;
+  answer?: boolean;
+  verify_answer?: boolean;
 }
 
 export interface SearchResult {
   position: number;
   original_position?: number;
+  followup_position?: number;
   site_name?: string;
   title?: string;
   url: string;
@@ -41,11 +46,18 @@ export interface SearchResult {
   thumbnail_url?: string;
 }
 
+type EvidenceQuote = { position: number; url: string; quote: string; source: "search_snippet" };
+export type SearchAnswer =
+  | { status: "ready"; basis: "initial_search_snippets"; verification: "quote_match" | "liquid_support"; parts: { text: string; citation: EvidenceQuote }[] }
+  | { status: "insufficient_evidence" | "unavailable" };
+
 export interface SearchResponse {
   query: string;
   results: SearchResult[];
   total_results: number;
   page: number;
+  evidence?: EvidenceQuote[];
+  answer?: SearchAnswer;
   ranking: {
     applied: boolean;
     reason: string;
@@ -53,6 +65,7 @@ export interface SearchResponse {
     model?: string;
     rubric?: string;
     latency_ms?: number;
+    followup?: { reason: string; attempted: boolean; added: number; latency_ms: number };
     usage?: { input_tokens?: number | null; output_tokens?: number | null; cost?: number | null };
   };
 }
@@ -102,11 +115,35 @@ export class BiggerfishError extends Error {
 const SEARCH_FIELDS: (keyof SearchInput)[] = [
   "query", "purpose", "location", "language", "include_domains", "exclude_domains", "domain_type",
   "after_date", "before_date", "recency_minutes", "pub_year_min", "pub_year_max", "page",
-  "include_thumbnail", "fetch", "rerank", "profile", "reasoning", "context_chars",
+  "include_thumbnail", "fetch", "rerank", "profile", "reasoning", "context_chars", "followup", "evidence", "answer", "verify_answer",
 ];
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function evidenceQuote(item: unknown, results: SearchResult[]): EvidenceQuote | undefined {
+  if (!isObject(item) || item.source !== "search_snippet" || typeof item.position !== "number" ||
+      typeof item.url !== "string" || typeof item.quote !== "string" || !item.quote.trim()) return;
+  const result = results.find(result => result.position === item.position && result.url === item.url);
+  if (typeof result?.snippet !== "string" || !result.snippet.replace(/\s+/g, " ").includes(item.quote)) return;
+  return { position: item.position, url: item.url, quote: item.quote, source: item.source };
+}
+
+function searchAnswer(item: unknown, results: SearchResult[]): SearchAnswer | undefined {
+  if (!isObject(item)) return;
+  if (item.status === "unavailable" || item.status === "insufficient_evidence") return { status: item.status };
+  if (item.status !== "ready" || item.basis !== "initial_search_snippets" || !Array.isArray(item.parts) ||
+      item.parts.length < 1 || item.parts.length > 2) return;
+  if (item.verification !== "quote_match" && item.verification !== "liquid_support") return;
+  const parts = [];
+  for (const part of item.parts) {
+    if (!isObject(part) || typeof part.text !== "string" || !part.text.trim() || part.text.length > 280) return;
+    const citation = evidenceQuote(part.citation, results);
+    if (!citation) return;
+    parts.push({ text: part.text, citation });
+  }
+  return { status: "ready", basis: item.basis, verification: item.verification, parts };
 }
 
 function errorMessage(status: number, body: unknown): { code: string; message: string } {
@@ -139,14 +176,32 @@ export class BiggerfishClient {
     }, timeoutMs);
     const onAbort = () => controller.abort();
     parentSignal?.addEventListener("abort", onAbort, { once: true });
-    let response: Response;
     try {
-      response = await this.fetchImpl(`${this.config.apiUrl}${path}`, { ...init, signal: controller.signal, redirect: "error" });
-    } catch {
+      const response = await this.fetchImpl(`${this.config.apiUrl}${path}`, { ...init, signal: controller.signal, redirect: "error" });
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch (error) {
+        if (controller.signal.aborted) throw error;
+        if (!response.ok) throw new BiggerfishError("http_error", `BiggerFish API request failed (${response.status})`, { status: response.status });
+        throw new BiggerfishError("invalid_response", "BiggerFish API returned invalid JSON");
+      }
+      controller.signal.throwIfAborted();
+      if (!response.ok) {
+        const parsed = errorMessage(response.status, body);
+        const retryAfter = response.headers.get("retry-after") ?? undefined;
+        const suffix = response.status === 429 && retryAfter
+          ? ` Retry after ${retryAfter} second(s).`
+          : "";
+        throw new BiggerfishError(parsed.code, `${parsed.message}${suffix}`, { status: response.status, retryAfter });
+      }
+      return body;
+    } catch (error) {
       if (parentSignal?.aborted) throw new BiggerfishError("aborted", "BiggerFish request was cancelled");
       if (timedOut) {
         throw new BiggerfishError("timeout", `BiggerFish API timed out after ${timeoutMs}ms at ${this.config.apiUrl}`);
       }
+      if (error instanceof BiggerfishError) throw error;
       throw new BiggerfishError(
         "unreachable",
         `BiggerFish API is unreachable at ${this.config.apiUrl}. Start it with: systemctl --user start biggerfish.service`,
@@ -155,23 +210,6 @@ export class BiggerfishClient {
       clearTimeout(timer);
       parentSignal?.removeEventListener("abort", onAbort);
     }
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      if (parentSignal?.aborted) throw new BiggerfishError("aborted", "BiggerFish request was cancelled");
-      if (!response.ok) throw new BiggerfishError("http_error", `BiggerFish API request failed (${response.status})`, { status: response.status });
-      throw new BiggerfishError("invalid_response", "BiggerFish API returned invalid JSON");
-    }
-    if (!response.ok) {
-      const parsed = errorMessage(response.status, body);
-      const retryAfter = response.headers.get("retry-after") ?? undefined;
-      const suffix = response.status === 429 && retryAfter
-        ? ` Retry after ${retryAfter} second(s).`
-        : "";
-      throw new BiggerfishError(parsed.code, `${parsed.message}${suffix}`, { status: response.status, retryAfter });
-    }
-    return body;
   }
 
   async search(input: SearchInput, signal?: AbortSignal): Promise<SearchResponse> {
@@ -194,15 +232,28 @@ export class BiggerfishClient {
       }
       results.push(raw as unknown as SearchResult);
     }
+    const followup = body.ranking.followup;
+    const evidence = Array.isArray(body.evidence)
+      ? body.evidence.slice(0, 8).map(item => evidenceQuote(item, results))
+        .filter((value): value is EvidenceQuote => value !== undefined).slice(0, 2) : [];
+    const answer = searchAnswer(body.answer, results);
     return {
       query: body.query,
       results,
       total_results: body.total_results,
       page: body.page,
+      ...(evidence.length ? { evidence } : {}),
+      ...(answer ? { answer } : {}),
       ranking: {
         applied: body.ranking.applied,
         reason: typeof body.ranking.reason === "string" ? body.ranking.reason : "unknown",
         fallback: typeof body.ranking.fallback === "string" ? body.ranking.fallback : null,
+        ...(isObject(followup) && typeof followup.reason === "string" && typeof followup.attempted === "boolean" &&
+          typeof followup.added === "number" && Number.isInteger(followup.added) && followup.added >= 0 &&
+          typeof followup.latency_ms === "number" && Number.isFinite(followup.latency_ms) && followup.latency_ms >= 0
+          ? { followup: {
+            reason: followup.reason, attempted: followup.attempted, added: followup.added, latency_ms: followup.latency_ms,
+          } } : {}),
       },
     };
   }
