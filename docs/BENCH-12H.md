@@ -105,6 +105,25 @@ balanced/thorough/deep since D1.3 inputs are the same):
 Run-to-run noise is roughly +/-1-2 Hit@1 cases; balanced remains the
 default sweet spot. Deep's edge is within noise at 2.5x the AI cost.
 
+## Phase 2 (branch feat/12h-phase2-fixes, after PR #9 merge + live deploy)
+
+Live service :4137 redeployed at merge 1c68019 and verified (v4 rubric on
+/health, Arc docs rank #1 fast, extraction smoke OK).
+
+- H. Short-real-page junk fix + served-URL error filtering (f6ef83f):
+  sub-80-char pages with real alphabetic prose no longer extract to empty;
+  per-source errors dropped for URLs another source served.
+- T. Tabular chunking (266ae5b): CSV/TSV rows become per-row chunks with
+  header context. OWID Brazil-2020 probe: top passage is now exactly the
+  target row; chunks 25 -> 113.
+- Decision-state trim (title 300->220, snippet 700->520): balanced decision
+  input ~6965 -> 6835 tokens/search, Liquid metrics unchanged within noise.
+- Functional QA: answer=true produced cited Ready briefs with verbatim
+  quotes; verify_answer gate downgraded an unsupported draft to abstain;
+  evidence=true returned verified quotes; followup correctly skipped on
+  sufficient evidence; /ui CSP headers present; MCP initialize/tools/list/
+  health smoke passes via bin/biggerfish-mcp.js.
+
 ## G. Richer-page preference in search enrichment
 
 Search enrichment previously preferred TinyFetch pages over native ones even
