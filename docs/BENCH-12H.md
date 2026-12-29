@@ -105,6 +105,24 @@ balanced/thorough/deep since D1.3 inputs are the same):
 Run-to-run noise is roughly +/-1-2 Hit@1 cases; balanced remains the
 default sweet spot. Deep's edge is within noise at 2.5x the AI cost.
 
+## Holdout-20 answer bench (DeepSearchQA holdout, Ember reader/judge)
+
+Current code (all phase-1 slices + v4 weights + clip trim), 20 questions,
+same protocol as dev run. Paired per-question bootstrap (seed 20261219,
+10,000 resamples) computed from arm judgments:
+
+| Arm | Item F1 | Failed | Search p50 |
+| --- | --- | --- | --- |
+| TinyFish native | 0.7867 | 3 | 1.25s |
+| BiggerFish balanced | 0.8367 | 1 | 9.32s |
+
+Mean paired diff +0.050 (3 wins, 2 losses, 15 ties), 95% CI [-0.11, +0.23],
+P(diff>0)=0.68. Interval includes zero: no regression vs native, point
+estimate positive, consistent with prior cohorts. Two of the wins are
+TinyFish-arm task failures (scored zero by protocol), so ranking quality
+per se is tie-dominated. Enrichment served 310/548 pages, all native
+(TinyFetch Fetch still rate-limited), 22 llms.txt found.
+
 ## Phase 2 (branch feat/12h-phase2-fixes, after PR #9 merge + live deploy)
 
 Live service :4137 redeployed at merge 1c68019 and verified (v4 rubric on
