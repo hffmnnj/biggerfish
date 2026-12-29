@@ -590,6 +590,36 @@ Permits release on drop, including cancellation; regression test
 `cancelled_suggest_returns_its_slot` aborts an in-flight refiner
 call against a hanging mock server and asserts the slot returns.
 Cargo 46/46.
+## Answer bundle and compact keys (rejected); shipped-config refresh
+
+Answer-bundle candidate (passage-aware quote location for
+evidence/answer quotes, enriched-evidence basis preserved through
+answer_check, RD language/verbatim/stay-close instructions):
+DSQA-20 BF absolute rose vs shipfinal (0.780 vs 0.718, BF-vs-BF
+3W/3L/14T) but BrowseComp-12 BF collapsed 8/12 -> 4/12 (0W/4L)
+with the TinyFish arm identical (7/12). Material regression;
+rejected whole.
+
+Compact refiner keys (i/t/u/d/s/e, src/x/r excerpts, sequential
+prompt IDs remapped to original_position, visible-ID parser):
+balanced 19/17 (MRR 0.792/0.729, total 36) vs evidence baseline
+18/19 (0.750/0.792, total 37); adoption bar missed. The visible-ID
+parser was sound (answer/evidence smoke passed) but keys alone
+show no measured gain. Rejected.
+
+Shipped-config profile refresh (evidence expansion on all
+profiles): thorough 16 / MRR 0.719 (wall 11.2s, $442u/search),
+deep 18 / 0.771 (10.7s, $626u), fast 14 / 0.688 (3.7s, $88u;
+returned = Liquid order under fast). Extraction bench 13/13 on
+the shipped binary (native fetch + Chromium render fallback).
+
+Final shipped configuration at wrap: rubric v5 (0.25/0.75),
+enrichment top-8 with 3.8s balanced deadline, planner gate <=8
+words (Auto), refiner timeout 3200ms (balanced), best-page-passage
+refiner evidence, followup leak/spam filter + attempted receipts,
+semaphore concurrency permits. Pooled AA estimate (5 runs): 73.7.
+Deferred past wrap: TinyFetch mixed-source re-measurement (daily
+free Fetch allowance resets 00:00 UTC / 17:00 MST).
 
 
 

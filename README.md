@@ -35,12 +35,13 @@
 
 Final configuration shipped December 28: rubric `biggerfish-rerank-v5`
 (relevance 0.25 / authority 0.75), enrichment of the top 8 pages, a 3.8s
-balanced enrichment deadline, and the query planner gated to short
-queries (8 words or fewer). December 28 paired A/Bs: planner-on hurt
+balanced enrichment deadline with a 3.2s refiner timeout, the query
+planner gated to short queries (8 words or fewer), and best-rated
+page passages fed to the refiner as evidence. December 28 paired A/Bs: planner-on hurt
 long answer questions (planner-off +0.113 F1 on DeepSearchQA-20) but
 recovered terse-query pool coverage (planner-on retrieval Hit@1 18 vs
-15-16 off; the shipped gate captures part of it: 16, missing targets
-6 vs 8), so Auto fires only for short queries — 13% of answer-bench
+15-16 off; gate plus passage evidence runs 18-19, missing targets
+5-6 vs 8 off), so Auto fires only for short queries — 13% of answer-bench
 searches (7% on DeepSearchQA). Override with
 `BIGGERFISH_QUERY_PLANNER=off|on`. Retrieval suite:
 24 predeclared known-target queries, Hit@1 for TinyFish-native, Liquid
@@ -48,22 +49,22 @@ searches (7% on DeepSearchQA). Override with
 
 | Profile | TinyFish | Liquid | Returned Hit@1 / MRR | Wall p50 | Model $/search |
 | --- | ---: | ---: | --- | ---: | ---: |
-| fast | 6 | 12 | 12 / 0.569 (two identical replicates) | 2.8s | $0.000087 |
-| balanced | 6 | 12 | 16 / 0.667 (two identical replicates) | 4.9s | ~$0.00023 |
-| thorough | 6 | 12 | 14 / 0.625 | 7.6s | ~$0.00038 |
-| deep | 6 | 12 | 14 / 0.615 | 9.0s | ~$0.00064 |
+| fast | 7 | 14 | 14 / 0.688 | 3.7s | $0.000088 |
+| balanced | 6 | 14 | 18-19 / 0.750-0.792 (two replicates) | 6.6-7.1s | $0.000258 |
+| thorough | 7 | 13 | 16 / 0.719 | 11.2s | $0.000442 |
+| deep | 7 | 13 | 18 / 0.771 | 10.7s | $0.000626 |
 
-Balanced wall p50 fell from 10.46s (pre-run live binary) to ~4.9s.
-TinyFish Fetch was rate-limited during these runs, so enrichment fetched
-natively only; the mixed-source re-measurement is pending quota recovery.
-Paired answer benches with an Ember reader/judge on the final
+Balanced wall p50 fell from 10.46s (pre-run live binary) to 6.6-7.1s with the planner gate firing on short queries (4.9s with the planner off). TinyFish Fetch hit its daily free allowance during these runs (resets 00:00 UTC), so enrichment fetched natively only; the mixed-source re-measurement is pending the next allowance window. Native extraction passes 13/13 bench cases including a JS-rendered SPA via the headless-Chromium fallback.
+Paired answer benches with an Ember reader/judge on the shipped
 configuration (a different reader from the December 20 Luna runs below,
-so not directly comparable): DeepSearchQA holdout-20 item F1 0.716
-TinyFish vs 0.772 BiggerFish balanced (+0.056, 95% CI [-0.05, +0.18]);
-BrowseComp-12 exact 6/12 vs 6/12 (0.000, CI [-0.42, +0.42]). Two earlier
-runs at previous configurations measured DSQA +0.050/-0.038 and
-BrowseComp +0.167/+0.167. All intervals include zero and most questions
-tie: no distinguishable difference from native at these sample sizes. Full log with rejected
+so not directly comparable): DeepSearchQA holdout-20 item F1 0.787
+TinyFish vs 0.718 BiggerFish balanced (-0.069, 95% CI [-0.32, +0.18],
+5W/5L/10T); BrowseComp-12 exact 7/12 vs 8/12 (+0.083, CI [0.00, +0.25]).
+Pooling five Ember paired runs at successive configurations (DeepSearchQA
++1.0 points, BrowseComp +6.7 points), the conditional AA estimate is
+71.167 + (1.03 + 6.67) / 3 = 73.7. All intervals include zero and most
+questions tie: no distinguishable difference from native at these sample
+sizes, with retrieval (above) the demonstrated win. Full log with rejected
 probes:
 [docs/BENCH-12H.md](docs/BENCH-12H.md).
 
@@ -107,7 +108,7 @@ The earlier **December 19, 2026** run compared more arms before the Rust rewrite
 
 ![Models and costs](docs/assets/costs.png)
 
-**Default: Meta Muse Ember 1.1 + Liquid D1.3.** The default path is fully benchmarked above. It is also cheap: in the December 28 final-config balanced runs, all model calls averaged about **$0.00023 per search** (D1.3 decisions $0.000126; Ember planner + refiner ~$0.00010); the December 20 clean run measured $0.000348 (D1.3 $0.000136, Ember $0.000212). Unit prices below are from the OpenRouter catalog checked **December 20, 2026**; per-search estimates assume the observed Balanced token volume (**1,950 input + 245 output** for refiner + planner; **6,801 input** for decisions) and exclude TinyFish search/fetch billing and reader tokens. A different provider tokenizer changes token counts slightly. Only the default Ember + D1.3 path has a full paired holdout; model swaps are configuration options and should be re-evaluated on your workload.
+**Default: Meta Muse Ember 1.1 + Liquid D1.3.** The default path is fully benchmarked above. It is also cheap: in the December 28 shipped-config balanced runs, all model calls averaged about **$0.000258 per search** (D1.3 decisions $0.000127; Ember planner + refiner ~$0.000131); the December 20 clean run measured $0.000348 (D1.3 $0.000136, Ember $0.000212). Unit prices below are from the OpenRouter catalog checked **December 20, 2026**; per-search estimates assume the observed Balanced token volume (**1,950 input + 245 output** for refiner + planner; **6,801 input** for decisions) and exclude TinyFish search/fetch billing and reader tokens. A different provider tokenizer changes token counts slightly. Only the default Ember + D1.3 path has a full paired holdout; model swaps are configuration options and should be re-evaluated on your workload.
 
 ### AI refiner + planner options
 
