@@ -90,6 +90,21 @@ arms (bench harness public-fetch limits, not BiggerFish).
 | fast | 10 | 0.501 | 1.60s | - | $0.000094 (D1.3) |
 | balanced | 14 | 0.604 | 5.92s | 218/236 | $0.000248 (D1.3+Ember) |
 
+Profile ladder after thorough/deep collects (TinyFetch Fetch rate-limited
+throughout, so enrichment was native-only; liquid order identical across
+balanced/thorough/deep since D1.3 inputs are the same):
+
+| Profile | Final Hit@1 | Final MRR | Wall p50 | Model $/search | Notes |
+| --- | --- | --- | --- | --- | --- |
+| fast (v4) | 12 | 0.549 | 1.95s | $0.000094 | Liquid only |
+| balanced (v4 rerun) | 13 | 0.566 | 5.37s | $0.000260 | TinyFetch available |
+| balanced (postG, native-only) | 15 | 0.639 | 7.81s | ~$0.000270 | pool drift +1 |
+| thorough | 13 | 0.594 | 8.29s | $0.000308 | 7/24 AI upstream errors that window |
+| deep | 15 | 0.646 | 8.27s | $0.000645 | 2.5x balanced AI cost |
+
+Run-to-run noise is roughly +/-1-2 Hit@1 cases; balanced remains the
+default sweet spot. Deep's edge is within noise at 2.5x the AI cost.
+
 ## G. Richer-page preference in search enrichment
 
 Search enrichment previously preferred TinyFetch pages over native ones even
