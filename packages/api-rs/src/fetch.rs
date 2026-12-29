@@ -298,7 +298,7 @@ pub async fn fetch_native_page(url: &str, query: &str, purpose: &str, max_chars:
 }
 
 fn pdf_title(cleaned: &str) -> String {
-    if let Some(heading) = cleaned.lines().find_map(|l| l.strip_prefix("# ").map(str::trim).filter(|s| !s.is_empty())) {
+    if let Some(heading) = cleaned.lines().find_map(|l| l.strip_prefix("# ").map(str::trim).filter(|s| !s.is_empty() && !s.contains("=>") && s.chars().filter(|c| c.is_alphabetic()).count() * 2 >= s.chars().count())) {
         return heading.chars().take(200).collect();
     }
     // Best early line: several words, mostly alphabetic, not a field label.
