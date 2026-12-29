@@ -250,3 +250,26 @@ endpoint unaffected. Enrichment runs native-only meanwhile; the mixed-
 source re-measure (label `recov`) is deferred until Fetch recovers - do
 not burn quota with repeated probes.
 
+## Probed no-op: decision snippet/passage clips
+
+Paired fixed-pool probe (postB fast pools, v5 criteria both arms, snippet
+clip 520 vs 400 vs 300): payloads identical (mean 17,771 chars, score
+correlation 1.0). TinyFish snippets in saved pools are at most 200 chars
+(n=472 across postB + enrich8 pools, mean ~170), so the server's 520-char
+clip never binds; saved passage texts are at most 299 chars, likewise
+under the 520 passage take. No change made; clips retained as guards.
+Decision-payload token cuts beyond rubric v5 are exhausted at current
+snippet lengths.
+
+## Rejected probe: balanced enrichment deadline 3800 -> 3000ms
+
+Two dl3000 collects vs two 3800ms references (balanced, enrich8):
+returned Hit@1 16/15 (MRR 0.667/0.646) vs 16/16 (0.667/0.667); Liquid
+12 both arms; rated passages 126/125 vs 126/127; pages 167-168/192 vs
+169-173/192. Wall p50 6084/4596ms vs 4876/4975ms and enrichment p50
+2389/1989ms vs 1864/2042ms show no consistent gain (upstream variance
+dominates). Rejected; balanced enrichment budget stays 3800ms. Source
+reverted before commit, candidate :4139 rebuilt on final config.
+
+
+
