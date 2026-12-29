@@ -130,7 +130,7 @@ fn ranking_url(raw: &str) -> Option<String> {
 
 fn state_result(result: &SearchResult) -> Value {
     let mut map = Map::new();
-    if let Some(title) = clip(&result.title, 300) { map.insert("title".into(), Value::String(title)); }
+    if let Some(title) = clip(&result.title, 220) { map.insert("title".into(), Value::String(title)); }
     if let Some(url) = ranking_url(&result.url) { map.insert("url".into(), Value::String(url)); }
     let site = result.site_name.as_deref().or(result.publisher.as_deref()).and_then(|s| clip(s, 200));
     if let Some(site) = site { map.insert("site".into(), Value::String(site)); }
@@ -140,7 +140,7 @@ fn state_result(result: &SearchResult) -> Value {
     if let Some(venue) = result.venue.as_deref().and_then(|s| clip(s, 200)) { map.insert("venue".into(), Value::String(venue)); }
     if let Some(date) = result.date.as_deref().and_then(|s| clip(s, 80)) { map.insert("date".into(), Value::String(date)); }
     if let Some(year) = result.pub_year { map.insert("pub_year".into(), Value::from(year)); }
-    if let Some(snippet) = result.snippet.as_deref().and_then(|s| clip(s, 700)) { map.insert("snippet".into(), Value::String(snippet)); }
+    if let Some(snippet) = result.snippet.as_deref().and_then(|s| clip(s, 520)) { map.insert("snippet".into(), Value::String(snippet)); }
     Value::Object(map)
 }
 
