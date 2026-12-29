@@ -293,6 +293,25 @@ extraction bug), arXiv Attention abstract page, pkg.go.dev net/http
 GitHub rust-lang/rust probed clean ad hoc (9,772 chars, sane title) but
 left out of the committed bench for bot-wall flakiness risk.
 
+## Thorough/deep variance replicates (final config)
+
+Three runs per profile (enrich8td reference + tdvar2 + tdvar3), enrichment
+native-only throughout (native-fallback pages equal pages-ok in every run;
+TinyFish Fetch still rate-limited):
+
+| Profile | Returned Hit@1 (3 runs) | Returned MRR | Wall p50 range |
+| --- | --- | --- | --- |
+| thorough | 14 / 14 / 13 | 0.625 / 0.625 / 0.590 | 6.8-8.2s |
+| deep | 14 / 12 / 13 | 0.615 / 0.562 / 0.580 | 7.9-9.0s |
+
+Liquid order was 12/13/11 across the same runs as the TinyFish pool itself
+drifted (pool Hit@1 6 -> 7). Thorough's Ember refiner saw 4-7 upstream
+errors in the variance runs (upstream flakiness window). Deep shows no
+edge over thorough or balanced returned order across replicates, at
+roughly 1.7-2.8x balanced model cost. No configuration change; balanced
+remains the default.
+
+
 
 
 
