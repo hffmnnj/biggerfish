@@ -40,9 +40,9 @@ impl SearchProfile {
     pub fn ai(&self) -> Option<AiSettings> {
         Some(match self {
             Self::Fast => return None,
-            Self::Balanced => AiSettings { reasoning: AiReasoning::Minimal, context_chars: 3600, max_candidates: 10, max_output_tokens: 384, timeout_ms: 2300, enrich_count: 10, page_timeout_ms: 4500, enrich_budget_ms: 3800 },
-            Self::Thorough => AiSettings { reasoning: AiReasoning::Low, context_chars: 6400, max_candidates: 12, max_output_tokens: 1024, timeout_ms: 3600, enrich_count: 10, page_timeout_ms: 6000, enrich_budget_ms: 7000 },
-            Self::Deep => AiSettings { reasoning: AiReasoning::Medium, context_chars: 11000, max_candidates: 12, max_output_tokens: 2048, timeout_ms: 7000, enrich_count: 10, page_timeout_ms: 8000, enrich_budget_ms: 9000 },
+            Self::Balanced => AiSettings { reasoning: AiReasoning::Minimal, context_chars: 3600, max_candidates: 10, max_output_tokens: 384, timeout_ms: 2300, enrich_count: 8, page_timeout_ms: 4500, enrich_budget_ms: 3800 },
+            Self::Thorough => AiSettings { reasoning: AiReasoning::Low, context_chars: 6400, max_candidates: 12, max_output_tokens: 1024, timeout_ms: 3600, enrich_count: 8, page_timeout_ms: 6000, enrich_budget_ms: 7000 },
+            Self::Deep => AiSettings { reasoning: AiReasoning::Medium, context_chars: 11000, max_candidates: 12, max_output_tokens: 2048, timeout_ms: 7000, enrich_count: 8, page_timeout_ms: 8000, enrich_budget_ms: 9000 },
         })
     }
     pub fn default_enrich(&self) -> bool { !matches!(self, Self::Fast) }
