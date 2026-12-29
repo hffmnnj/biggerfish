@@ -528,6 +528,27 @@ behavior change is confined to the followup path, which abstains
 (`no_plan`) whenever first-pass evidence is sufficient, so no
 retrieval bench applies.
 
+## Decision-score hints to refiner (rejected on top of evidence)
+
+Feeding Liquid r/a first-pass scores to the refiner as row hints
+(RD port): hints alone beat the pre-evidence baseline (18/18,
+MRR 0.771 x2 vs 17/16, 0.729/0.688), but on top of the shipped
+evidence expansion the combined candidate ran 18/18 (total 36,
+MRR 0.771/0.771, liquid-missing 5/5) vs evidence-only 18/19
+(total 37, MRR 0.750/0.792, liquid-missing 6/5). The incremental
+bar (total >=38, or >=37 with mean MRR >0.771) was not met; no
+measured gain over evidence-only, whose excerpts already carry
+d1_relevance. Rejected; shipped refiner stays evidence-only.
+
+## Passage-evidence folding (rejected offline)
+
+Offline probe over 8 stored collect runs (192 case-runs): adding
+`w * best_rated_passage` to Liquid combined scores degrades
+Liquid Hit@1 monotonically (109/192 at w=0, 105 at 0.05/0.1, 101
+at 0.15, 90 at 0.25, 67 at 0.4; MRR 0.646 -> 0.495). Rejected
+without a live test.
+
+
 
 
 
