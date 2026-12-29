@@ -221,3 +221,32 @@ under v4 in both profiles. Ultra adds +1 Hit@1 / +0.03 MRR over D1.3 v4 at
 2.1x decision cost - within noise on 24 cases, so D1.3 stays the default
 and Ultra remains an operator option. One degraded balanced run (6 AI
 timeouts, wall p50 8.5s) was discarded and rerun; upstream variance is real.
+
+## TinyFish search retry on 429/503 (PR #13, merged 3cea1b6, deployed)
+
+Bounded retry for TinyFish search: up to 3 attempts on
+`tinyfish_rate_limited` / `tinyfish_unavailable`, numeric `Retry-After`
+honoured (capped 3s, backoff 600ms x attempt otherwise), all attempts plus
+waits inside the caller's timeout budget. Previously a single 429 failed
+the whole search. Local-server unit tests: 429-then-200 recovers;
+persistent 429 stops after exactly 3 hits. cargo test 35/35. Live :4137
+redeployed on the merged revision; smoke fast search returned the stdlib
+`Arc` page at rank 1 (rubric v5, weights 0.25/0.75).
+
+## Rejected probe: balanced refiner context 3600 -> 3000 chars
+
+ctx3000 collect (balanced, enrich8): returned Hit@1 15 / MRR 0.646 vs
+16 / 0.667 in two identical ctx3600 replicates; Liquid 12 / 0.569
+unchanged. Mean AI input tokens 1062 -> 944 (~$8us/search saving) for a
+-1 returned Hit@1 signal (18 refined / 4 agreement / 2 timeout, wall p50
+5.9s vs 4.9s). Rejected; balanced refiner context stays 3600. Source was
+reverted before any commit.
+
+## TinyFetch Fetch still rate-limited (probe 2026-12-28 18:56 MST)
+
+Single `example.com` fetch via live :4137 still returns
+`tinyfish_rate_limited` (~75 min after first observed ~17:43). Search
+endpoint unaffected. Enrichment runs native-only meanwhile; the mixed-
+source re-measure (label `recov`) is deferred until Fetch recovers - do
+not burn quota with repeated probes.
+
