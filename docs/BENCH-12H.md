@@ -311,6 +311,28 @@ edge over thorough or balanced returned order across replicates, at
 roughly 1.7-2.8x balanced model cost. No configuration change; balanced
 remains the default.
 
+## Final-config holdout validation (Ember reader, shipped configuration)
+
+Same protocol as the earlier Ember runs (arms tinyfish/biggerfish against
+candidate :4139 at final config, concurrency 4, TinyFish start interval
+5s, budgets 3 searches / 2 fetches / 6 turns, Ember medium reader+judge).
+Complete: DSQA-20 20/20 scheduled graded-or-failed, BC12 12/12.
+
+| Component | TinyFish | BiggerFish balanced | Diff | 95% CI | W/L/T |
+| --- | --- | --- | --- | --- | --- |
+| DeepSearchQA F1 (20) | 0.840 (2 task failures) | 0.802 (0 failures) | -0.038 | [-0.16, +0.055] | 1/3/16 |
+| BrowseComp exact (12) | 5/12 (5 failures) | 7/12 (1 failure) | +0.167 | [-0.17, +0.50] | 3/1/8 |
+
+Versus the earlier v4-configuration Ember runs (+0.050 [-0.11, +0.23];
++0.167 [0.00, +0.42]): point estimates moved within noise, every interval
+includes zero, and ties dominate (16/20, 8/12). Two-run pooled means:
+DSQA 0.813 vs 0.819; BrowseComp 11/24 vs 15/24. The BiggerFish arm had
+fewer task failures in the final runs (0+1 vs 2+5 across components).
+No distinguishable regression or improvement vs native at these sample
+sizes, and no configuration change is prompted. README updated to these
+final-validation numbers.
+
+
 
 
 
