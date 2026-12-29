@@ -179,6 +179,24 @@ fn build_prompt(input: &AiInput) -> (String, usize, Option<usize>) {
                 }
             }
         }
+        if let Some(best) = result.passages.iter().filter(|p| !p.text.trim().is_empty() && !result.snippet.as_deref().unwrap_or("").contains(p.text.trim())).max_by(|a, b| {
+            let ka = (a.d1_relevance.unwrap_or(f64::NEG_INFINITY), a.score.unwrap_or(f64::NEG_INFINITY));
+            let kb = (b.d1_relevance.unwrap_or(f64::NEG_INFINITY), b.score.unwrap_or(f64::NEG_INFINITY));
+            ka.partial_cmp(&kb).unwrap_or(std::cmp::Ordering::Equal)
+        }) {
+            let duplicate = evidence_entries.iter().any(|e| e.get("text").and_then(|t| t.as_str()).map(|t| t.trim() == best.text.trim()).unwrap_or(false));
+            if !duplicate {
+                let text_budget = (row_budget * 22 / 100).max(70);
+                let text = fit_text(&best.text, text_budget);
+                if !text.is_empty() {
+                    let mut entry = Map::new();
+                    entry.insert("source".into(), Value::String(best.source.clone().unwrap_or_else(|| "page".to_string())));
+                    if let Some(r) = best.d1_relevance { entry.insert("d1_relevance".into(), Value::from((r * 100.0).round() / 100.0)); }
+                    entry.insert("text".into(), Value::String(text));
+                    evidence_entries.push(Value::Object(entry));
+                }
+            }
+        }
         let reserved = serde_json::to_string(&json!({ "id": id, "title": title, "url": url, "date": date, "snippet": "", "evidence": evidence_entries })).map(|s| s.len()).unwrap_or(0);
         let snippet_budget = row_budget.saturating_sub(reserved);
         let snippet = fit_text(result.snippet.as_deref().unwrap_or(""), snippet_budget);
@@ -196,6 +214,38 @@ fn build_prompt(input: &AiInput) -> (String, usize, Option<usize>) {
     (prompt, candidates_count, llms_total)
 }
 
+#[cfg(test)]
+mod refiner_evidence_tests {
+    use super::*;
+    use crate::extract::Passage;
+    use crate::presets::AiReasoning;
+
+    #[test]
+    fn build_prompt_includes_best_rated_page_passage() {
+        let settings = AiSettings { reasoning: AiReasoning::Minimal, context_chars: 3600, max_candidates: 10, max_output_tokens: 384, timeout_ms: 3200, enrich_count: 8, page_timeout_ms: 4500, enrich_budget_ms: 3800 };
+        let mut first = SearchResult::default();
+        first.original_position = Some(1);
+        first.title = "Kubernetes Liveness Probe".into();
+        first.url = "https://example.com/k8s-liveness".into();
+        first.snippet = Some("A liveness probe checks whether a container is running.".into());
+        first.passages = vec![
+            Passage { text: "weak passage about containers in general terms".into(), source: Some("page".into()), d1_relevance: Some(0.4), ..Default::default() },
+            Passage { text: "httpGet probe sends HTTP GET to path /healthz on port 8080".into(), source: Some("page".into()), d1_relevance: Some(2.6), ..Default::default() },
+        ];
+        let mut second = SearchResult::default();
+        second.original_position = Some(2);
+        second.title = "Docker Healthcheck".into();
+        second.url = "https://example.com/docker-health".into();
+        second.snippet = Some("Docker healthcheck runs a command inside the container.".into());
+        let input = AiInput { results: vec![first, second], query: "kubernetes liveness probe httpget example".into(), purpose: None, settings, allow_followup: false, allow_evidence: false, allow_answer: false };
+        let (prompt, count, _) = build_prompt(&input);
+        assert_eq!(count, 2);
+        assert!(prompt.contains("httpGet probe sends HTTP GET to path /healthz"), "best page passage missing from prompt");
+        assert!(prompt.contains("\"page\""));
+        assert!(!prompt.contains("weak passage about containers"), "lower-rated passage should not be included");
+        assert!(prompt.len() <= 3700, "prompt exceeds context budget: {}", prompt.len());
+    }
+}
 fn parse_quote(raw: &Value, count: usize) -> Option<QuoteProposal> {
     let obj = raw.as_object()?;
     let id = obj.get("id")?.as_u64()?;
