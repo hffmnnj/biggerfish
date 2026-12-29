@@ -127,10 +127,10 @@ per se is tie-dominated. Enrichment served 310/548 pages, all native
 
 | Component | TinyFish | BiggerFish balanced | Diff | Paired 95% CI |
 | --- | --- | --- | --- | --- |
-| DeepSearchQA F1 (20) | 0.8367->0.7867* | 0.8367 | +0.050 | [-0.11, +0.23] |
+| DeepSearchQA F1 (20) | 0.7867 | 0.8367 | +0.050 | [-0.11, +0.23] |
 | BrowseComp exact (12) | 6/12 | 8/12 | +0.167 | [0.00, +0.42] |
 
-*TinyFish DSQA F1 0.7867. BrowseComp: 2 wins, 0 losses, 10 ties; both arms
+BrowseComp: 2 wins, 0 losses, 10 ties; both arms
 3 failed tasks (reader failures scored zero). Exploratory conditional
 AA-style arithmetic (71.167 + (5.00+16.67)/3 = 78.39) is recorded only for
 continuity with prior reports: different reader (Ember vs historical Luna),

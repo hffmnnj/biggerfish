@@ -211,7 +211,7 @@ pub async fn handle_search(state: &AppState, input: SearchInput) -> Result<Value
     let (planned_result, primary_result) = tokio::join!(
         async {
             if planner_enabled {
-                state.ai.plan_queries(&input.query, input.purpose.as_deref(), config.ai_timeout_ms.map(|cap| cap.min(3600)).unwrap_or(3600), 2).await
+                state.ai.plan_queries(&input.query, input.purpose.as_deref(), config.ai_timeout_ms.map(|cap| cap.min(3600)).unwrap_or(3600), if profile == SearchProfile::Balanced { 1 } else { 2 }).await
             } else { (Vec::new(), ai_receipt(planner_skip_reason)) }
         },
         search_tinyfish(&state.client, &input, tinyfish_key, &config.tinyfish_search_endpoint, config.search_timeout_ms)
