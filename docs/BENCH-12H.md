@@ -480,6 +480,18 @@ Slow refiner calls now complete instead of falling back, with no
 quality or wall regression. Adopted for balanced in presets.rs;
 thorough/deep timeouts unchanged.
 
+## Planner prompt rewrite + Jaccard dedup (rejected)
+
+RD `planner_instructions` port (anchor-clue Q1, native-language Q2,
+exactly-count 5-16 words) + Jaccard >0.78 dedup vs original/kept
+queries, tested forced-on on :4140 vs old-prompt forced-on baseline
+18/18 returned, MRR 0.771 x2, liquid-missing 5, planned 22.
+New prompt: returned 16/18, MRR 0.694/0.764, liquid-missing 6/5,
+planned 13/13. Pre-registered bar (>=17 both and missing <=5 both)
+not met; planned count halved and mean MRR trails (0.729 vs 0.771).
+Rejected; port edits discarded, shipped gate prompt unchanged.
+
+
 
 
 
