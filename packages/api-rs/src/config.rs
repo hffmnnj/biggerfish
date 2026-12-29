@@ -124,7 +124,7 @@ pub fn load_config(env: &std::collections::HashMap<String, String>) -> Result<Se
     let followup_mode = match followup.as_str() { "off" => FollowupMode::Off, "on" => FollowupMode::On, "opt-in" | "" => FollowupMode::OptIn, _ => return Err("BIGGERFISH_FOLLOWUP must be 'off', 'opt-in', or 'on'".into()) };
     let enrich = env.get("BIGGERFISH_ENRICH").map(|s| s.trim().to_ascii_lowercase()).unwrap_or_else(|| "auto".into());
     let enrich_mode = match enrich.as_str() { "off" => EnrichMode::Off, "on" => EnrichMode::On, "auto" | "" => EnrichMode::Auto, _ => return Err("BIGGERFISH_ENRICH must be 'off', 'auto', or 'on'".into()) };
-    let planner = env.get("BIGGERFISH_QUERY_PLANNER").map(|s| s.trim().to_ascii_lowercase()).unwrap_or_else(|| "auto".into());
+    let planner = env.get("BIGGERFISH_QUERY_PLANNER").map(|s| s.trim().to_ascii_lowercase()).unwrap_or_else(|| "off".into());
     let planner_mode = match planner.as_str() { "off" | "false" | "0" => PlannerMode::Off, "on" | "true" | "1" => PlannerMode::On, "auto" | "" => PlannerMode::Auto, _ => return Err("BIGGERFISH_QUERY_PLANNER must be 'off', 'auto', or 'on'".into()) };
     let profile_raw = env.get("BIGGERFISH_SEARCH_PROFILE").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| DEFAULT_SEARCH_PROFILE.as_str().into());
     let search_profile = SearchProfile::parse(&profile_raw).ok_or("BIGGERFISH_SEARCH_PROFILE must be fast, balanced, thorough, or deep")?;

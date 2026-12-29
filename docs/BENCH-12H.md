@@ -332,6 +332,35 @@ No distinguishable regression or improvement vs native at these sample
 sizes, and no configuration change is prompted. README updated to these
 final-validation numbers.
 
+## Query planner A/B: default Auto -> Off (adopted)
+
+Paired single-run A/Bs (biggerfish arm :4139 planner Auto vs candidate arm
+:4140 `BIGGERFISH_QUERY_PLANNER=off`; same protocol as the final holdout,
+Ember medium reader):
+
+| Suite | Planner on | Planner off | Diff (off-on) | 95% CI | W/L/T (off) |
+| --- | --- | --- | --- | --- | --- |
+| DeepSearchQA-20 F1 | 0.737 | 0.850 | +0.113 | [+0.007, +0.260] | 4/0/16 |
+| BrowseComp-12 exact | 6/12 | 7/12 | +0.083 | [-0.167, +0.333] | 2/1/9 |
+
+Planner fired on 35/56 and 25/36 searches (one query each at the balanced
+cap), cost $84-97us/search averaged over all searches, and search p50 was
+1.4-1.6s slower when on. Combined decisive questions: 6W/1L/25T for off.
+Caveats: the DSQA interval barely excludes zero, and cross-run arm F1 on
+identical questions swung by ~0.06-0.10 this session, so magnitudes are
+indicative; direction, cost, and latency all favor off.
+
+Default changed: unset `BIGGERFISH_QUERY_PLANNER` now means Off;
+`auto`/`on` remain operator options. Retrieval sanity after the change
+(candidate :4139 new binary): the planner fired on only 3 planned queries
+across 24 searches in the pre-change references, so this suite cannot
+measure the planner; planoff replicates returned 13/15 (Liquid 13/13 as
+the TinyFish pool drifted 6 -> 7; r1 also had 2 refiner timeouts and 1
+liquid_unavailable). No retrieval regression is attributable to the
+planner change. A final holdout re-run on the shipped planner-off
+configuration follows (the earlier final-validation BF arm ran Auto).
+
+
 
 
 
