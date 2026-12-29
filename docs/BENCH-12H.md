@@ -516,6 +516,19 @@ p50 7.1/6.6s vs 7.1/7.4s. Pre-registered bar (total >=34/48, mean
 MRR >0.7085, no replicate <16) met at 37/48 and 0.771. Adopted for
 all profiles via `build_prompt`.
 
+## Followup leak/spam filter + attempted receipts (adopted)
+
+Followup novel results now skip leak/spam rows (same filters as the
+initial merge; `is_leak_result`/`is_spam_result` are now
+`pub(crate)`). `no_new_results` and `ranking_unavailable` receipts
+now use the attempted receipt (real latency/query/cost) instead of
+the unattempted placeholder. Novel selection is extracted as the
+pure `select_novel` helper with unit tests (cargo 45/45). The
+behavior change is confined to the followup path, which abstains
+(`no_plan`) whenever first-pass evidence is sufficient, so no
+retrieval bench applies.
+
+
 
 
 

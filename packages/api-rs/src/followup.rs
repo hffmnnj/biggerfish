@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::{FollowupMode, MAX_RERANK_RESULTS};
 use crate::rerank::{rerank_results, PassageCandidate, RankingReceipt};
 use crate::tinyfish::{search_tinyfish, SearchResult};
+use crate::search::{is_leak_result, is_spam_result};
 use crate::validate::SearchInput;
 
 const MAX_NEW_RESULTS: usize = 3;
@@ -77,6 +78,24 @@ fn source_key(raw: &str) -> Option<String> {
     Some(format!("{host}{path}{query}"))
 }
 
+fn attempted_receipt(reason: &str, query: &str, latency_ms: u64, cost: Option<f64>) -> FollowupReceipt {
+    FollowupReceipt { policy: FOLLOWUP_POLICY.into(), reason: reason.into(), attempted: true, added: 0, latency_ms, query: Some(query.to_string()), decision_cost_usd: cost, novel_candidates: None }
+}
+
+fn select_novel(rows: Vec<SearchResult>, seen: &mut HashSet<String>) -> Vec<SearchResult> {
+    let mut novel: Vec<SearchResult> = Vec::new();
+    for (index, mut row) in rows.into_iter().enumerate() {
+        if is_leak_result(&row) || is_spam_result(&row) { continue; }
+        let Some(key) = source_key(&row.url) else { continue; };
+        if !seen.insert(key) { continue; }
+        row.original_position = None;
+        row.followup_position = Some((index + 1) as u32);
+        novel.push(row);
+        if novel.len() >= 5 { break; }
+    }
+    novel
+}
+
 pub struct FollowupOptions<'a> {
     pub input: &'a SearchInput,
     pub first: &'a [SearchResult],
@@ -105,27 +124,15 @@ pub async fn follow_up(options: FollowupOptions<'_>) -> (Vec<SearchResult>, Foll
     if options.active.load(Ordering::SeqCst) >= MAX_ACTIVE { return keep(followup_receipt("busy")); }
     options.active.fetch_add(1, Ordering::SeqCst);
     let started = std::time::Instant::now();
-    let make_receipt = |reason: &str, cost: Option<f64>| FollowupReceipt {
-        policy: FOLLOWUP_POLICY.into(), reason: reason.into(), attempted: true, added: 0, latency_ms: started.elapsed().as_millis() as u64,
-        query: Some(query.clone()), decision_cost_usd: cost, novel_candidates: None,
-    };
+    let make_receipt = |reason: &str, cost: Option<f64>| attempted_receipt(reason, &query, started.elapsed().as_millis() as u64, cost);
     let mut follow_input = options.input.clone();
     follow_input.query = query.clone();
     follow_input.page = 0; follow_input.page_set = true; follow_input.fetch = None;
     let result = tokio::time::timeout(Duration::from_millis(MAX_FOLLOWUP_MS), async {
         let response = search_tinyfish(options.client, &follow_input, options.tinyfish_key, options.tinyfish_endpoint, MAX_FOLLOWUP_MS).await.ok()?;
-        let seen: HashSet<String> = options.first.iter().filter_map(|r| source_key(&r.url)).collect();
-        let mut seen = seen;
-        let mut novel: Vec<SearchResult> = Vec::new();
-        for (index, mut row) in response.results.into_iter().enumerate() {
-            let Some(key) = source_key(&row.url) else { continue; };
-            if !seen.insert(key) { continue; }
-            row.original_position = None;
-            row.followup_position = Some((index + 1) as u32);
-            novel.push(row);
-            if novel.len() >= 5 { break; }
-        }
-        if novel.is_empty() { return Some((Vec::new(), followup_receipt("no_new_results"), None)); }
+        let mut seen: HashSet<String> = options.first.iter().filter_map(|r| source_key(&r.url)).collect();
+        let novel = select_novel(response.results, &mut seen);
+        if novel.is_empty() { return Some((Vec::new(), make_receipt("no_new_results", None), None::<f64>)); }
         let initial_head_len = options.first.len().min(MAX_RERANK_RESULTS.saturating_sub(novel.len()));
         let mut combined: Vec<SearchResult> = options.first[..initial_head_len].to_vec();
         combined.extend(novel.clone());
@@ -134,7 +141,7 @@ pub async fn follow_up(options: FollowupOptions<'_>) -> (Vec<SearchResult>, Foll
         let compared = rerank_results(options.client, options.decision_endpoint, options.decision_key, timeout, &options.input.query, Some(&purpose), &combined, &[], options.decision_model).await;
         let cost = compared.receipt.usage.cost;
         if !compared.receipt.applied {
-            return Some((Vec::new(), followup_receipt("ranking_unavailable"), cost));
+            return Some((Vec::new(), make_receipt("ranking_unavailable", cost), None));
         }
         let mut insertions: Vec<(usize, SearchResult)> = Vec::new();
         let mut passed_originals = 0usize;
@@ -168,5 +175,41 @@ pub async fn follow_up(options: FollowupOptions<'_>) -> (Vec<SearchResult>, Foll
         Ok(Some((results, receipt, _))) => (if results.is_empty() { options.first.to_vec() } else { results }, receipt),
         Ok(None) => keep(make_receipt("upstream_error", None)),
         Err(_) => keep(make_receipt("timeout", None)),
+    }
+}
+
+#[cfg(test)]
+mod followup_tests {
+    use super::*;
+
+    fn row(url: &str) -> SearchResult {
+        SearchResult { url: url.into(), title: "t".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn select_novel_skips_leak_spam_and_seen() {
+        let mut seen: HashSet<String> = [source_key("https://example.com/seen").unwrap()].into_iter().collect();
+        let rows = vec![
+            row("https://huggingface.co/datasets/foo/browsecomp-test"),
+            row("https://www.etsy.com/market/widgets"),
+            row("https://example.com/seen"),
+            row("https://example.com/fresh"),
+            row("https://example.org/other"),
+        ];
+        let novel = select_novel(rows, &mut seen);
+        let urls: Vec<&str> = novel.iter().map(|r| r.url.as_str()).collect();
+        assert_eq!(urls, vec!["https://example.com/fresh", "https://example.org/other"]);
+        assert_eq!(novel[0].followup_position, Some(4));
+        assert_eq!(novel[1].followup_position, Some(5));
+    }
+
+    #[test]
+    fn attempted_receipt_marks_attempt_with_query_and_latency() {
+        let receipt = attempted_receipt("no_new_results", "followup query", 1234, Some(0.001));
+        assert!(receipt.attempted);
+        assert_eq!(receipt.reason, "no_new_results");
+        assert_eq!(receipt.query.as_deref(), Some("followup query"));
+        assert_eq!(receipt.latency_ms, 1234);
+        assert!(!followup_receipt("no_plan").attempted);
     }
 }
