@@ -49,20 +49,23 @@ searches (7% on DeepSearchQA). Override with
 
 | Profile | TinyFish | Liquid | Returned Hit@1 / MRR | Wall p50 | Model $/search |
 | --- | ---: | ---: | --- | ---: | ---: |
-| fast | 7 | 14 | 14 / 0.688 | 3.7s | $0.000088 |
-| balanced | 6 | 14 | 18-19 / 0.750-0.792 (two replicates) | 6.6-7.1s | $0.000258 |
-| thorough | 7 | 13 | 16 / 0.719 | 11.2s | $0.000442 |
-| deep | 7 | 13 | 18 / 0.771 | 10.7s | $0.000626 |
+| fast | 7 | 14 | 14 / 0.667-0.688 | 3.7-3.9s | $0.000088 |
+| balanced | 6 | 14 | 18-19 / 0.750-0.792 (three replicates) | 6.6-7.1s | $0.000258 |
+| thorough | 7 | 13 | 16-17 / 0.719-0.729 | 9.1-11.2s | $0.000442 |
+| deep | 7 | 13 | 18 / 0.750-0.771 | 10.7-11.0s | $0.000626 |
 
 Balanced wall p50 fell from 10.46s (pre-run live binary) to 6.6-7.1s with the planner gate firing on short queries (4.9s with the planner off). TinyFish Fetch hit its daily free allowance during these runs (resets 00:00 UTC), so enrichment fetched natively only; the mixed-source re-measurement is pending the next allowance window. Native extraction passes 13/13 bench cases including a JS-rendered SPA via the headless-Chromium fallback.
 Paired answer benches with an Ember reader/judge on the shipped
 configuration (a different reader from the December 20 Luna runs below,
-so not directly comparable): DeepSearchQA holdout-20 item F1 0.787
-TinyFish vs 0.718 BiggerFish balanced (-0.069, 95% CI [-0.32, +0.18],
-5W/5L/10T); BrowseComp-12 exact 7/12 vs 8/12 (+0.083, CI [0.00, +0.25]).
-Pooling five Ember paired runs at successive configurations (DeepSearchQA
-+1.0 points, BrowseComp +6.7 points), the conditional AA estimate is
-71.167 + (1.03 + 6.67) / 3 = 73.7. All intervals include zero and most
+so not directly comparable): DeepSearchQA holdout-20 item F1 0.79-0.85
+TinyFish vs 0.72-0.74 BiggerFish balanced on two shipped-config replicates
+(-0.069/-0.111, intervals include or touch zero); BrowseComp-12 exact
+7/12 vs 5-8/12. A same-day pre-evidence control scored BF 0.780 and 8/12
+(BF-vs-BF +0.04 DSQA, tie-dominated), so answer deltas are indistinguishable
+from run variance; retrieval (above) is the demonstrated win. Pooling six
+Ember paired runs at successive configurations (DeepSearchQA -1.0 points,
+BrowseComp +2.8 points), the conditional AA estimate is
+71.167 + (-0.98 + 2.78) / 3 = 71.8. All intervals include zero and most
 questions tie: no distinguishable difference from native at these sample
 sizes, with retrieval (above) the demonstrated win. Full log with rejected
 probes:

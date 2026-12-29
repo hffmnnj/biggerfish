@@ -620,6 +620,24 @@ refiner evidence, followup leak/spam filter + attempted receipts,
 semaphore concurrency permits. Pooled AA estimate (5 runs): 73.7.
 Deferred past wrap: TinyFetch mixed-source re-measurement (daily
 free Fetch allowance resets 00:00 UTC / 17:00 MST).
+## Evidence-expansion answer control (kept); 6-run pooled AA 71.8
+
+Two shipped-config DSQA replicates came in negative vs TinyFish
+(-0.069, -0.111; BF absolutes 0.718/0.740) after +0.053/+0.056 for
+the last pre-evidence configs, prompting a same-day control: the
+pre-evidence gate+timeout3200 candidate scored DSQA BF 0.780
+(TF 0.872, diff -0.092) and BC BF 8/12 (diff 0.000). BF-vs-BF
+per-fixture: DSQA +0.040 vs shipfinal3 (1W/1L/18T) and +0.062 vs
+shipfinal (3W/4L/13T); BC +0.25 vs the weakest shipped run only,
+0.000 vs the other. Tie-dominated and within run variance
+(BF DSQA absolutes span 0.72-0.84 across all runs), while the
+retrieval gain replicated three times (balanced 18/19/19).
+Decision: keep evidence expansion; no revert on inconclusive
+evidence. Pooled AA over six successive-configuration paired runs
+(v4, final-auto, planfinal, gatefinal, shipfinal x2): DSQA
+-0.98 pts, BC +2.78 pts -> 71.8. Replicate ranges on shipped
+config: thorough 16-17 / 0.719-0.729, deep 18 / 0.750-0.771,
+fast 14 / 0.667-0.688.
 
 
 
