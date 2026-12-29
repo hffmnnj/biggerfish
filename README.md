@@ -55,12 +55,12 @@ TinyFish Fetch was rate-limited during these runs, so enrichment fetched
 natively only; the mixed-source re-measurement is pending quota recovery.
 Paired answer benches with an Ember reader/judge on the final
 configuration (a different reader from the December 20 Luna runs below,
-so not directly comparable): DeepSearchQA holdout-20 item F1 0.840
-TinyFish vs 0.802 BiggerFish balanced (-0.038, 95% CI [-0.16, +0.055]);
-BrowseComp-12 exact 5/12 vs 7/12 (+0.167, CI [-0.17, +0.50]). An earlier
-run at the previous configuration measured +0.050 and +0.167. All
-intervals include zero and most questions tie: no distinguishable
-difference from native at these sample sizes. Full log with rejected
+so not directly comparable): DeepSearchQA holdout-20 item F1 0.716
+TinyFish vs 0.772 BiggerFish balanced (+0.056, 95% CI [-0.05, +0.18]);
+BrowseComp-12 exact 6/12 vs 6/12 (0.000, CI [-0.42, +0.42]). Two earlier
+runs at previous configurations measured DSQA +0.050/-0.038 and
+BrowseComp +0.167/+0.167. All intervals include zero and most questions
+tie: no distinguishable difference from native at these sample sizes. Full log with rejected
 probes:
 [docs/BENCH-12H.md](docs/BENCH-12H.md).
 

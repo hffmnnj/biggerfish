@@ -396,6 +396,27 @@ hairless Chromium too (verified on Medium/Reddit); TinyFetch-class
 browser infrastructure still wins there when quota allows, and the
 race keeps the richer page either way. cargo test 41/41.
 
+## Shipped-config holdout re-run (planner-off wrap gate)
+
+Full paired re-run after the planner default change (candidate :4139;
+planner fired on 0/89 BiggerFish searches):
+
+| Component | TinyFish | BiggerFish balanced | Diff | 95% CI | W/L/T |
+| --- | --- | --- | --- | --- | --- |
+| DeepSearchQA F1 (20) | 0.716 (2 failures) | 0.772 (1 failure) | +0.056 | [-0.046, +0.181] | 4/2/14 |
+| BrowseComp exact (12) | 6/12 (2 failures) | 6/12 (1 failure) | 0.000 | [-0.417, +0.417] | 3/3/6 |
+
+Three Ember paired runs now exist (v4 config, planner-auto final,
+planner-off shipped): DSQA diffs +0.050 / -0.038 / +0.056; BrowseComp
++0.167 / +0.167 / 0.000 (pooled exact 17/36 TinyFish vs 21/36 BiggerFish).
+The TinyFish arm's own DSQA F1 swung 0.716-0.840 across runs - reader
+variance dominates at n=20/12. No distinguishable difference vs native in
+any run and no regression signal. This run used the pre-fetch-upgrade
+candidate binary; the fetch changes shipped after it are fallback-only
+and gated separately (extraction bench 13/13, retrieval collect above).
+README Dec 28 section updated to these shipped-config numbers.
+
+
 
 
 
