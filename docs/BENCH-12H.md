@@ -470,6 +470,17 @@ materially below its planner-off baseline (+0.056 F1 / 0.000 exact).
 Unset `BIGGERFISH_QUERY_PLANNER` again means Auto with the short gate;
 `off`/`on` override. Cost: about +2s wall on short queries only.
 
+## Refiner timeout 2300 -> 3200ms (adopted)
+
+Balanced collects on candidate :4140 (gate binary, isolated build):
+refined outcomes 41/48 with zero timeouts at 3200ms vs 7 timeouts in 48
+searches at 2300ms (gate8 references). Returned Hit@1 17/16 (MRR
+0.729/0.688) vs 16/16 (0.708/0.698); wall p50 7.1-7.4s vs 6.4-7.1s.
+Slow refiner calls now complete instead of falling back, with no
+quality or wall regression. Adopted for balanced in presets.rs;
+thorough/deep timeouts unchanged.
+
+
 
 
 
