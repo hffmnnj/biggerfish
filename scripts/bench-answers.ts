@@ -191,6 +191,7 @@ async function main() {
     "search-budget": { type: "string", default: "3" }, "turn-budget": { type: "string", default: "6" },
     "firecrawl-interval-ms": { type: "string", default: "7500" }, "tinyfish-interval-ms": { type: "string", default: "4000" },
     "exa-key-file": { type: "string" }, "firecrawl-key-file": { type: "string" }, "openrouter-key-file": { type: "string" },
+    "reader-model": { type: "string" }, "reader-effort": { type: "string", default: "medium" },
     help: { type: "boolean", short: "h" },
   } });
   if (values.help) {
@@ -211,6 +212,9 @@ async function main() {
   if (firecrawlInterval < 7500) fail("invalid_firecrawl_interval");
   if (tinyfishInterval < 1000) fail("invalid_tinyfish_interval");
   const current = endpoint(values.current!, "/v1/search"), candidate = values.candidate ? endpoint(values.candidate, "/v1/search") : null;
+  const readerModel = values["reader-model"]?.trim() || process.env.BENCH_READER_MODEL?.trim() || MODEL;
+  const readerEffort = values["reader-effort"]!.trim();
+  if (!["none", "minimal", "low", "medium", "high", "xhigh"].includes(readerEffort)) fail("invalid_reader_effort");
   const [exaKey, firecrawlKey, routerKey] = await Promise.all([
     arms.includes("exa") ? key(values["exa-key-file"], process.env.EXA_API_KEY) : Promise.resolve(""), arms.includes("firecrawl") ? key(values["firecrawl-key-file"], process.env.FIRECRAWL_API_KEY) : Promise.resolve(""), key(values["openrouter-key-file"], process.env.OPENROUTER_API_KEY),
   ]);
@@ -227,7 +231,7 @@ async function main() {
     return { id: item.id, question: item.question, query: item.query, expected: item.expected, kind: item.kind };
   }).slice(0, limit);
 
-  record({ type: "run", version: 1, at: new Date().toISOString(), model: MODEL, reasoning_effort: "medium", fixture_count: fixtures.length,
+  record({ type: "run", version: 1, at: new Date().toISOString(), model: readerModel, reasoning_effort: readerEffort, fixture_count: fixtures.length,
     arms, budgets: { searches: maxSearch, fetches: MAX_FETCH, turns: maxTurns, concurrency, firecrawl_min_start_interval_ms: firecrawlInterval,
       tinyfish_min_start_interval_ms: tinyfishInterval, exhaustion: "tool error without execution; final reader turn has tools disabled" },
     native_policy: "separate reader+native-search bundle; provider-managed browsing and hidden sources cannot be independently verified; credential-like citation parameters are removed before logging/grading", current: current.origin, candidate: candidate?.origin ?? null, fetch_policy: "direct pinned-public-IP GET with bounded redirects and PDF extraction; no BiggerFish fetch charges", cost_policy: "provider reported only; null means unknown" });
@@ -268,11 +272,11 @@ async function main() {
     const native = stage === "native";
     const response = await request(new URL("https://openrouter.ai/api/v1/chat/completions"), {
       method: "POST", headers: jsonHeaders({ authorization: `Bearer ${routerKey}` }),
-      body: JSON.stringify({ model: MODEL, reasoning: { effort: "medium" }, messages, ...(tools ? { tools, tool_choice: "auto" } : {}),
+      body: JSON.stringify({ model: readerModel, reasoning: readerEffort === "none" ? undefined : { effort: readerEffort }, messages, ...(tools ? { tools, tool_choice: "auto" } : {}),
         ...(native ? { plugins: [{ id: "web", engine: "native", search_context_size: "medium" }], provider: { order: ["OpenAI"], allow_fallbacks: false } } : {}), max_tokens: 4096 }),
     }, stage);
     const choice = response.body.choices?.[0];
-    if (response.body.model !== MODEL) fail("reader_model_mismatch");
+    if (response.body.model !== readerModel) fail("reader_model_mismatch");
     if (native && (typeof response.body.provider !== "string" || response.body.provider.toLowerCase() !== "openai")) fail("native_provider_mismatch");
     if (!choice?.message || typeof choice.message !== "object") fail("reader_invalid_contract");
     return { message: choice.message, finish_reason: choice.finish_reason ?? null, duration_ms: response.ms, usage: response.body.usage ?? null, model: response.body.model ?? null, provider: response.body.provider ?? null };

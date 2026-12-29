@@ -14,12 +14,27 @@ const { values } = parseArgs({ options: {
   profiles: { type: "string", default: "balanced" },
   out: { type: "string", default: "/var/tmp/james/opencode/bf12/collect" },
   concurrency: { type: "string", default: "2" },
+  "interval-ms": { type: "string", default: "1500" },
   limit: { type: "string", default: String(EVAL_CASES.length) },
   label: { type: "string", default: "run" },
 }});
 const profiles = values.profiles!.split(",").map(s => s.trim()).filter(Boolean);
 const concurrency = Math.max(1, Math.min(4, parseInt(values.concurrency!, 10) || 2));
 const limit = Math.min(parseInt(values.limit!, 10) || EVAL_CASES.length, EVAL_CASES.length);
+const intervalMs = Math.max(0, parseInt(values["interval-ms"]!, 10) || 0);
+let paceTail: Promise<void> = Promise.resolve();
+let nextStart = 0;
+async function pace(): Promise<void> {
+  const prev = paceTail;
+  let release!: () => void;
+  paceTail = new Promise<void>(resolve => { release = resolve; });
+  await prev;
+  try {
+    const wait = nextStart - performance.now();
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    nextStart = performance.now() + intervalMs;
+  } finally { release(); }
+}
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const outDir = `${values.out}/${values.label}-${stamp}`;
 await mkdir(outDir, { recursive: true });
@@ -50,9 +65,17 @@ async function runOne(item: any, profile: string) {
   if (profile === "native") url.searchParams.set("rerank", "false");
   else url.searchParams.set("profile", profile);
   const start = performance.now();
-  const resp = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+  let resp: Response | undefined;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await pace();
+    resp = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+    if (resp.status !== 429 && resp.status !== 503) break;
+    const ra = Number(resp.headers.get("retry-after") ?? "");
+    const waitMs = Number.isFinite(ra) && ra > 0 ? ra * 1000 : 5000 * (attempt + 1);
+    await new Promise(r => setTimeout(r, Math.min(waitMs, 30_000)));
+  }
   const wall_ms = Math.round(performance.now() - start);
-  if (!resp.ok) throw new Error(`${item.id} ${profile}: HTTP ${resp.status}`);
+  if (!resp!.ok) throw new Error(`${item.id} ${profile}: HTTP ${resp!.status}`);
   const body: any = await resp.json();
   const results = body.results ?? [];
   const ranking = body.ranking ?? {};

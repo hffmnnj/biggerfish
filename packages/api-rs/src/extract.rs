@@ -659,15 +659,23 @@ pub fn best_passage_text(passages: &[Passage], max_chars: usize) -> String {
     for passage in passages {
         let text = normalize_ws(&passage.text);
         if text.is_empty() { continue; }
-        let remaining = max_chars.saturating_sub(out.chars().count());
+        let sep_len = if out.is_empty() { 0 } else { 3 };
+        let remaining = max_chars.saturating_sub(out.chars().count() + sep_len);
         if remaining < 60 { break; }
-        if !out.is_empty() { out.push_str(" … "); }
-        if text.chars().count() <= remaining { out.push_str(&text); }
-        else {
+        if text.chars().count() <= remaining {
+            if sep_len > 0 { out.push_str(" … "); }
+            out.push_str(&text);
+        } else {
             let cut: String = text.chars().take(remaining.saturating_sub(1)).collect();
             let cut = cut.rsplit_once(' ').map(|(a, _)| a).unwrap_or(&cut);
-            out.push_str(cut);
-            out.push('…');
+            // Skip dangling fragments: a short truncated tail repeats verbatim
+            // in the displayed passage and adds noise, not information.
+            if cut.chars().count() >= 80 && cut.chars().count() * 2 >= text.chars().count() {
+                if sep_len > 0 { out.push_str(" … "); }
+                out.push_str(cut);
+                out.push('…');
+            }
+            break;
         }
     }
     out
@@ -913,6 +921,23 @@ mod tests {
         let out = select_markdown_blocks(&doc, "zzneedle functional typed paradigm", "", 1200);
         assert!(out.chars().count() <= 1200, "len {}", out.chars().count());
         assert!(out.contains("zzneedle"), "deep table row retained: {out}");
+    }
+    #[test]
+    fn best_passage_text_skips_dangling_fragments() {
+        let mk = |t: &str| Passage { text: t.to_string(), ..Default::default() };
+        let p1 = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega. ".repeat(2);
+        let p2 = "zzneedle unique beginning of the second passage with distinctive wording here. ".repeat(4);
+        let p1n = p1.split_whitespace().collect::<Vec<_>>().join(" ");
+        // Budget fits p1 plus a short fragment of p2: fragment must be skipped.
+        let out = best_passage_text(&[mk(&p1), mk(&p2)], p1n.chars().count() + 140);
+        assert_eq!(out, p1n);
+        assert!(!out.contains("zzneedle"));
+        // Generous budget still truncates a long final passage at a word boundary.
+        let p3 = "word ".repeat(200);
+        let out3 = best_passage_text(&[mk(&p3)], 600);
+        assert!(out3.chars().count() <= 600 && out3.ends_with('…'));
+        // A budget that only fits a short fragment yields no fragment at all.
+        assert_eq!(best_passage_text(&[mk(&p3)], 300), "");
     }
     #[test]
     fn cleans_boilerplate_and_rejects_bot_walls() {
