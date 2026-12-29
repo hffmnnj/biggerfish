@@ -416,6 +416,37 @@ candidate binary; the fetch changes shipped after it are fallback-only
 and gated separately (extraction bench 13/13, retrieval collect above).
 README Dec 28 section updated to these shipped-config numbers.
 
+## Ultra replicate at final config (D1.3 default confirmed)
+
+Two balanced collects on candidate :4140 running
+`liquid/d1.3-ultra-20261130` (planner off, fetch-upgrade binary):
+returned Hit@1 14/13 (MRR 0.611/0.583), Liquid 13/11, decision cost
+$253-261us/search vs D1.3 $126us, wall p50 6.4-7.2s vs 4.9s. D1.3
+reference (fetch2) returned 15/0.646. The pre-registered adoption rule
+(returned >= 17 in both runs) was not met; D1.3 remains the default and
+Ultra stays an operator option. :4140 restored to D1.3 afterwards.
+
+## Dev8 cohort at shipped config
+
+DeepSearchQA dev-8 paired run on candidate :4139 (same protocol):
+TinyFish F1 0.396 (2 task failures) vs BiggerFish 0.458 (1 failure),
+diff +0.063, 95% CI [-0.31, +0.44], 2W/1L/5T. Absolute levels swung
+sharply versus the v4 dev run (0.686/0.583) for both arms while the
+direction flipped, as expected at n=8. No signal beyond the established
+tie-dominated, noise-dominated picture.
+
+## Followup behaviour (verified live, no A/B)
+
+`followup=true` probes on live: the refiner proposes no rewrite when
+evidence is sufficient (receipt reason `no_plan`, attempted=false); an
+earlier `unavailable` placeholder appears only when Liquid did not
+apply on that call. Attempts require explicit opt-in (server default is
+opt-in; the plugin passes the flag through only) plus a refiner rewrite,
+so attempt rates in answer workloads are expected to be low and an n=20
+A/B would be underpowered. No change made; facet-v1 abstention works
+as designed.
+
+
 
 
 
