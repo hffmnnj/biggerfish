@@ -159,6 +159,14 @@ Live service :4137 redeployed at merge 1c68019 and verified (v4 rubric on
   sufficient evidence; /ui CSP headers present; MCP initialize/tools/list/
   health smoke passes via bin/biggerfish-mcp.js.
 
+## v5 variance replicates (balanced, native-only conditions)
+
+Three post-v5 balanced collects: Liquid Hit@1 11/11/11 (MRR 0.556/0.549/0.549), returned 15/14/15 (MRR 0.639/0.618/0.639), wall p50 6.4s (degraded window) / 4.7s / 4.7s. v4 runs measured 12-13 Liquid in a window
+where the TinyFish pool itself scored Hit@1 7 vs 6 now; pool-normalized
+Liquid gap is identical, so the v5 wording effect is approximately zero
+and the paired probe (+1 Hit@1 on fixed pools, corr 0.997) stands.
+Returned-order Hit@1 is consistently best-in-class under v5 replicates.
+
 ## G. Richer-page preference in search enrichment
 
 Search enrichment previously preferred TinyFetch pages over native ones even
