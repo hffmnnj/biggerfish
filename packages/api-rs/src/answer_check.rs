@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+use tokio::sync::Semaphore;
 use std::sync::Arc;
 use std::time::Duration;
 use serde::{Deserialize, Serialize};
@@ -26,11 +26,11 @@ pub struct AnswerCheckReceipt {
 #[derive(Clone)]
 pub struct AnswerChecker {
     client: reqwest::Client,
-    active: Arc<AtomicUsize>,
+    active: Arc<Semaphore>,
 }
 
 impl AnswerChecker {
-    pub fn new(client: reqwest::Client) -> Self { Self { client, active: Arc::new(AtomicUsize::new(0)) } }
+    pub fn new(client: reqwest::Client) -> Self { Self { client, active: Arc::new(Semaphore::new(MAX_ACTIVE)) } }
 
     pub async fn check(&self, draft: &SearchAnswer, question: &str, key: Option<&str>, endpoint: &str, model: &str, decision_timeout_ms: u64) -> (SearchAnswer, AnswerCheckReceipt) {
         let started = std::time::Instant::now();
@@ -43,12 +43,10 @@ impl AnswerChecker {
         let Some(key) = key.map(str::trim).filter(|s| !s.is_empty()) else {
             return (SearchAnswer::Unavailable, receipt("unavailable", RankingUsage::default()));
         };
-        if self.active.load(Ordering::SeqCst) >= MAX_ACTIVE {
+        let Ok(_permit) = self.active.clone().try_acquire_owned() else {
             return (SearchAnswer::Unavailable, receipt("unavailable", RankingUsage::default()));
-        }
-        self.active.fetch_add(1, Ordering::SeqCst);
+        };
         let result = self.run(parts, question, key, endpoint, model, decision_timeout_ms).await;
-        self.active.fetch_sub(1, Ordering::SeqCst);
         match result {
             Some((answer, usage)) => {
                 let outcome = if matches!(answer, SearchAnswer::InsufficientEvidence) { "not_supported" } else { "supported" };

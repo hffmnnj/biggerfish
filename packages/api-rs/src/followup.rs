@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use tokio::sync::Semaphore;
 use std::sync::Arc;
 use std::time::Duration;
 use serde::{Deserialize, Serialize};
@@ -11,7 +11,7 @@ use crate::validate::SearchInput;
 
 const MAX_NEW_RESULTS: usize = 3;
 const MAX_FOLLOWUP_MS: u64 = 2800;
-const MAX_ACTIVE: usize = 4;
+pub const MAX_ACTIVE: usize = 4;
 const FOLLOWUP_POLICY: &str = "facet-v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -108,7 +108,7 @@ pub struct FollowupOptions<'a> {
     pub decision_timeout_ms: u64,
     pub decision_model: &'a str,
     pub client: &'a reqwest::Client,
-    pub active: &'a Arc<AtomicUsize>,
+    pub active: &'a Arc<Semaphore>,
 }
 
 pub async fn follow_up(options: FollowupOptions<'_>) -> (Vec<SearchResult>, FollowupReceipt) {
@@ -121,8 +121,7 @@ pub async fn follow_up(options: FollowupOptions<'_>) -> (Vec<SearchResult>, Foll
     }
     let Some(rewrite) = options.rewrite else { return keep(followup_receipt("no_plan")); };
     let Some(query) = valid_rewrite(rewrite, options.input) else { return keep(followup_receipt("invalid_plan")); };
-    if options.active.load(Ordering::SeqCst) >= MAX_ACTIVE { return keep(followup_receipt("busy")); }
-    options.active.fetch_add(1, Ordering::SeqCst);
+    let Ok(_permit) = options.active.clone().try_acquire_owned() else { return keep(followup_receipt("busy")); };
     let started = std::time::Instant::now();
     let make_receipt = |reason: &str, cost: Option<f64>| attempted_receipt(reason, &query, started.elapsed().as_millis() as u64, cost);
     let mut follow_input = options.input.clone();
@@ -170,7 +169,6 @@ pub async fn follow_up(options: FollowupOptions<'_>) -> (Vec<SearchResult>, Foll
         receipt.novel_candidates = Some(novel.len());
         Some((results, receipt, None))
     }).await;
-    options.active.fetch_sub(1, Ordering::SeqCst);
     match result {
         Ok(Some((results, receipt, _))) => (if results.is_empty() { options.first.to_vec() } else { results }, receipt),
         Ok(None) => keep(make_receipt("upstream_error", None)),
