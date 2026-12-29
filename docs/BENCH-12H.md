@@ -159,6 +159,24 @@ Live service :4137 redeployed at merge 1c68019 and verified (v4 rubric on
   sufficient evidence; /ui CSP headers present; MCP initialize/tools/list/
   health smoke passes via bin/biggerfish-mcp.js.
 
+## Enrichment count 10 -> 8 (balanced/thorough/deep)
+
+Balanced replicates at count 8 are identical (liquid 12/0.569, returned
+16/0.667 twice) vs count-10 replicates (liquid 11/0.549, returned
+14-15/0.618-0.639). Rated passages unchanged (125-128: the 4+4 rating
+slots saturate from 8 pages), pages requested 192 vs 236. Thorough at 8:
+returned 14/0.625 (count-10: 13/0.594); deep at 8: 14/0.615 (count-10:
+15/0.646, one case). Adopted count 8 for all AI profiles: same ranking
+quality within noise, 20% less fetch load.
+
+## Rejected probe: compressed question instructions
+
+Same paired method as the criteria probe: compressed per-question
+instructions overlapped the v5 wording at correlation 0.997 with payload
+-7.2%, but lost the one Hit@1 flip (typescript-49-satisfies 1 -> 2;
+12 vs 13). Marginal token saving, negative quality signal: rejected,
+current instructions retained.
+
 ## v5 variance replicates (balanced, native-only conditions)
 
 Three post-v5 balanced collects: Liquid Hit@1 11/11/11 (MRR 0.556/0.549/0.549), returned 15/14/15 (MRR 0.639/0.618/0.639), wall p50 6.4s (degraded window) / 4.7s / 4.7s. v4 runs measured 12-13 Liquid in a window
