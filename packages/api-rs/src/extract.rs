@@ -470,6 +470,22 @@ pub fn chunk_markdown(markdown: &str, max_chars: usize) -> Vec<RawChunk> {
         let section = current_section(&headings);
         push_chunks_from_block(&block, section.as_deref(), max_chars, &mut seen, &mut out);
     }
+    if out.is_empty() {
+        // Short real pages (app UIs, tiny docs) can lose every block to the
+        // minimum-length filter; keep the whole text as chunk(s) instead.
+        let joined = normalize_ws(&strip_markdown_inline(markdown));
+        if !joined.is_empty() && !is_junk_text(&joined) {
+            let mut current = String::new();
+            for word in joined.split_whitespace() {
+                if !current.is_empty() && current.chars().count() + 1 + word.chars().count() > max_chars {
+                    out.push(RawChunk { text: std::mem::take(&mut current), section: None, score: 0.0 });
+                }
+                if !current.is_empty() { current.push(' '); }
+                current.push_str(word);
+            }
+            if !current.is_empty() { out.push(RawChunk { text: current, section: None, score: 0.0 }); }
+        }
+    }
     out
 }
 
@@ -773,9 +789,10 @@ fn own_text(node: &scraper::node::Node) -> String {
     match node { scraper::node::Node::Text(t) => t.text.to_string(), _ => String::new() }
 }
 
-fn is_hidden_element(el: &scraper::element_ref::ElementRef) -> bool {
+fn is_hidden_element(el: &scraper::element_ref::ElementRef, include_chrome: bool) -> bool {
     let tag = el.value().name().to_ascii_lowercase();
-    if matches!(tag.as_str(), "script" | "style" | "noscript" | "svg" | "iframe" | "form" | "nav" | "header" | "footer" | "aside" | "dialog" | "button" | "select" | "option" | "canvas" | "template") { return true; }
+    if matches!(tag.as_str(), "script" | "style" | "noscript" | "svg" | "iframe" | "form" | "nav" | "aside" | "dialog" | "button" | "select" | "option" | "canvas" | "template") { return true; }
+    if !include_chrome && matches!(tag.as_str(), "header" | "footer") { return true; }
     let role = el.value().attr("role").unwrap_or("").to_ascii_lowercase();
     if matches!(role.as_str(), "navigation" | "banner" | "contentinfo" | "dialog" | "alertdialog" | "search") { return true; }
     let attrs = ["class", "id"].iter().filter_map(|a| el.value().attr(a)).collect::<Vec<_>>().join(" ").to_ascii_lowercase();
@@ -785,10 +802,10 @@ fn is_hidden_element(el: &scraper::element_ref::ElementRef) -> bool {
         "cookie-banner" | "cookie-consent" | "cookie-notice" | "consent-banner" | "advert" | "advertisement" | "ads" | "sidebar" | "navbar" | "nav-menu" | "site-header" | "site-footer" | "share-buttons" | "social-share" | "newsletter" | "subscribe" | "promo" | "breadcrumb" | "breadcrumbs" | "skip-link" | "modal" | "popup"))
 }
 
-fn render_children(el: &scraper::element_ref::ElementRef, out: &mut String, base: &Option<url::Url>) {
+fn render_children(el: &scraper::element_ref::ElementRef, out: &mut String, base: &Option<url::Url>, include_chrome: bool) {
     for child in el.children() {
         if let Some(child_el) = scraper::element_ref::ElementRef::wrap(child) {
-            render_element(&child_el, out, base);
+            render_element(&child_el, out, base, include_chrome);
         } else {
             let text = own_text(child.value());
             if !text.trim().is_empty() { out.push_str(&normalize_ws(&text)); out.push(' '); }
@@ -796,8 +813,8 @@ fn render_children(el: &scraper::element_ref::ElementRef, out: &mut String, base
     }
 }
 
-fn render_element(el: &scraper::element_ref::ElementRef, out: &mut String, base: &Option<url::Url>) {
-    if is_hidden_element(el) { return; }
+fn render_element(el: &scraper::element_ref::ElementRef, out: &mut String, base: &Option<url::Url>, include_chrome: bool) {
+    if is_hidden_element(el, include_chrome) { return; }
     let tag = el.value().name().to_ascii_lowercase();
     match tag.as_str() {
         "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
@@ -806,25 +823,25 @@ fn render_element(el: &scraper::element_ref::ElementRef, out: &mut String, base:
             out.push_str(&"#".repeat(level));
             out.push(' ');
             let mut inner = String::new();
-            render_children(el, &mut inner, base);
+            render_children(el, &mut inner, base, include_chrome);
             out.push_str(inner.trim());
             out.push_str("\n\n");
         }
-        "p" => { out.push_str("\n\n"); render_children(el, out, base); out.push_str("\n\n"); }
+        "p" => { out.push_str("\n\n"); render_children(el, out, base, include_chrome); out.push_str("\n\n"); }
         "br" => out.push('\n'),
         "hr" => out.push_str("\n\n"),
         "blockquote" => {
             out.push_str("\n\n> ");
             let mut inner = String::new();
-            render_children(el, &mut inner, base);
+            render_children(el, &mut inner, base, include_chrome);
             out.push_str(&normalize_ws(&inner));
             out.push_str("\n\n");
         }
-        "li" => { out.push_str("\n- "); render_children(el, out, base); out.push('\n'); }
-        "ul" | "ol" => { out.push_str("\n"); render_children(el, out, base); out.push('\n'); }
+        "li" => { out.push_str("\n- "); render_children(el, out, base, include_chrome); out.push('\n'); }
+        "ul" | "ol" => { out.push_str("\n"); render_children(el, out, base, include_chrome); out.push('\n'); }
         "a" => {
             let mut inner = String::new();
-            render_children(el, &mut inner, base);
+            render_children(el, &mut inner, base, include_chrome);
             let label = normalize_ws(&inner);
             let href = el.value().attr("href").unwrap_or("");
             let resolved = base.as_ref().and_then(|b| b.join(href).ok()).map(|u| u.to_string()).unwrap_or_default();
@@ -832,14 +849,14 @@ fn render_element(el: &scraper::element_ref::ElementRef, out: &mut String, base:
                 out.push_str(&format!("[{}]({})", label, resolved));
             } else { out.push_str(&label); }
         }
-        "strong" | "b" => { out.push_str("**"); render_children(el, out, base); out.push_str("**"); }
-        "em" | "i" => { out.push('*'); render_children(el, out, base); out.push('*'); }
-        "code" => { out.push(tick()); render_children(el, out, base); out.push(tick()); }
+        "strong" | "b" => { out.push_str("**"); render_children(el, out, base, include_chrome); out.push_str("**"); }
+        "em" | "i" => { out.push('*'); render_children(el, out, base, include_chrome); out.push('*'); }
+        "code" => { out.push(tick()); render_children(el, out, base, include_chrome); out.push(tick()); }
         "pre" => {
             out.push_str("\n\n");
             out.push_str(&code_fence());
             out.push('\n');
-            render_children(el, out, base);
+            render_children(el, out, base, include_chrome);
             out.push('\n');
             out.push_str(&code_fence());
             out.push_str("\n\n");
@@ -850,7 +867,7 @@ fn render_element(el: &scraper::element_ref::ElementRef, out: &mut String, base:
                 if let Some(cell_el) = scraper::element_ref::ElementRef::wrap(cell) {
                     if matches!(cell_el.value().name().to_ascii_lowercase().as_str(), "td" | "th") {
                         let mut inner = String::new();
-                        render_children(&cell_el, &mut inner, base);
+                        render_children(&cell_el, &mut inner, base, include_chrome);
                         let inner = normalize_ws(&inner.replace("**", "").replace('*', "").replace(tick(), " "));
                         if !inner.is_empty() { cells.push(inner); }
                     }
@@ -859,11 +876,11 @@ fn render_element(el: &scraper::element_ref::ElementRef, out: &mut String, base:
             if !cells.is_empty() { out.push_str(&format!("\n| {} |\n", cells.join(" | "))); }
         }
         "table" | "tbody" | "thead" | "tfoot" | "div" | "section" | "article" | "main" | "body" | "html" | "figure" | "figcaption" | "details" | "summary" | "dl" | "dt" | "dd" => {
-            render_children(el, out, base);
+            render_children(el, out, base, include_chrome);
             if matches!(tag.as_str(), "div" | "section" | "article" | "p" | "figure" | "figcaption") { out.push_str("\n"); }
         }
         "img" | "picture" | "source" | "video" | "audio" => {}
-        _ => render_children(el, out, base),
+        _ => render_children(el, out, base, include_chrome),
     }
 }
 
@@ -893,12 +910,20 @@ pub fn html_to_markdown(html: &str, base_url: Option<&str>, _max_chars: usize) -
         if len + tag_bonus > best_len { best_len = len + tag_bonus; best_root = Some(candidate); }
     }
     if let Some(root) = best_root {
-        if root.text().collect::<Vec<_>>().join(" ").chars().count() > 80 { render_element(&root, &mut markdown, &base); }
+        if root.text().collect::<Vec<_>>().join(" ").chars().count() > 80 { render_element(&root, &mut markdown, &base, false); }
     }
     if normalize_ws(&markdown).chars().count() < 80 {
         if let Some(body) = document.select(&Selector::parse("body").unwrap()).next() {
             markdown.clear();
-            render_element(&body, &mut markdown, &base);
+            render_element(&body, &mut markdown, &base, false);
+        }
+    }
+    if normalize_ws(&markdown).chars().count() < 80 {
+        // App-style pages keep visible text in header/footer landmarks;
+        // accept chrome text only when nothing else extracted.
+        if let Some(body) = document.select(&Selector::parse("body").unwrap()).next() {
+            markdown.clear();
+            render_element(&body, &mut markdown, &base, true);
         }
     }
     let markdown = clean_markdown(&markdown, true);
@@ -1014,6 +1039,22 @@ mod tests {
         assert!(is_junk_text("Checking your browser before accessing pmc.ncbi.nlm.nih.gov ... Enable JavaScript and cookies to continue."));
     }
 
+    #[test]
+    fn chrome_fallback_keeps_header_footer_content_when_body_is_empty() {
+        let html = "<html><head><title>App</title></head><body><div id='root'><header><h1>todos</h1><input placeholder='What needs to be done?'></header><section class='main'></section><footer><p>Double-click to edit a todo. Created by the TodoMVC team.</p></footer></div></body></html>";
+        let page = html_to_markdown(html, Some("https://example.com/"), 6000);
+        assert!(page.markdown.contains("todos"), "markdown was: {}", page.markdown);
+        assert!(page.markdown.contains("Double-click to edit a todo"));
+    }
+    #[test]
+    fn short_pages_still_produce_chunks() {
+        let md = "# todos\n\n- Double-click to edit a todo\n- Created by the TodoMVC team\n- Part of TodoMVC";
+        let chunks = chunk_markdown(md, 620);
+        assert!(!chunks.is_empty());
+        assert!(chunks.iter().any(|c| c.text.contains("Double-click to edit a todo")));
+        assert!(chunk_markdown("404", 620).is_empty());
+        assert!(chunk_markdown("", 620).is_empty());
+    }
     #[test]
     fn junk_text_keeps_short_real_pages() {
         assert!(!is_junk_text("Example Domain: this domain is for documentation examples."));

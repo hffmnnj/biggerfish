@@ -360,6 +360,43 @@ liquid_unavailable). No retrieval regression is attributable to the
 planner change. A final holdout re-run on the shipped planner-off
 configuration follows (the earlier final-validation BF arm ran Auto).
 
+## Native fetch upgrade: own fetch without TinyFetch dependence
+
+TinyFetch Fetch stayed rate-limited all evening (probes 17:43-19:35 MST)
+while native fetch carried enrichment. Native path upgraded
+(`fetch.rs`, `extract.rs`, `extract_service.rs`):
+
+- Browser UA/headers (was a bot-identifying UA); bounded retry (2 attempts
+  on timeout/network/429/5xx inside the caller deadline); charset
+  decoding via encoding_rs (Content-Type header + meta sniff, was UTF-8
+  lossy).
+- Headless Chromium render fallback (`BIGGERFISH_RENDER`, on when a
+  chromium binary is found; `BIGGERFISH_RENDER_BIN` override): same
+  public-IP validation as `safe_get`, DNS pinned via
+  `--host-resolver-rules`, concurrency semaphore 2, per-render profile
+  dir, 16MB stdout cap. Triggers on http_403 or JS-shell extraction
+  (thin markdown/chunks plus script/root/noscript markers). Rendered
+  text adopted only when richer by `page_richness` and not bot-wall
+  challenge text (new guard).
+- Extraction fixes exposed by rendered apps: chrome-inclusive second
+  pass in `html_to_markdown` when the body extracts under 80 chars
+  (app text lives in header/footer landmarks), and a whole-text chunk
+  fallback in `chunk_markdown` when every block falls under the
+  minimum-length filter (junk input still yields no chunks).
+
+Measured on candidate :4140: TodoMVC React (pure CSR) went from
+`fetch_failed` to title `TodoMVC: React` with rendered app text (321
+chars; new bench case, extraction bench 13/13). Reddit still fails
+correctly - rendered captcha text is rejected by the bot-wall guard.
+Amazon/Wikipedia/Medium unchanged. Balanced retrieval collect
+(label fetch2) vs planoff references: returned 15/0.646, Liquid 13,
+pages 172/192, rated 128, llms 32, wall p50 4.90s - no regression.
+Bot walls (Cloudflare/DataDome/captcha) remain out of reach for
+hairless Chromium too (verified on Medium/Reddit); TinyFetch-class
+browser infrastructure still wins there when quota allows, and the
+race keeps the richer page either way. cargo test 41/41.
+
+
 
 
 
