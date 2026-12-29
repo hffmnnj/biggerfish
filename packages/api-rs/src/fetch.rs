@@ -67,7 +67,7 @@ pub fn extracted_from_tinyfetch(raw: &FetchedRaw, query: &str, purpose: &str, ma
         author: raw.author.clone(),
         published_date: raw.published_date.clone(),
         description: raw.description.clone(),
-        markdown: cleaned.chars().take(max_chars).collect(),
+        markdown: cleaned.chars().take(400_000).collect(),
         chunks,
         passages,
         llms_txt: Vec::new(),
@@ -265,7 +265,7 @@ pub async fn fetch_native_page(url: &str, query: &str, purpose: &str, max_chars:
             final_url: Some(response.final_url),
             title,
             site_name: None, author: None, published_date: None, description: None,
-            markdown: cleaned.chars().take(max_chars).collect(),
+            markdown: cleaned.chars().take(400_000).collect(),
             chunks, passages, llms_txt: Vec::new(), fetch_error: None,
         });
     }
@@ -283,7 +283,7 @@ pub async fn fetch_native_page(url: &str, query: &str, purpose: &str, max_chars:
             final_url: Some(response.final_url.clone()),
             title: cleaned.lines().find_map(|l| l.strip_prefix("# ").map(|s| s.trim().to_string())).unwrap_or_default(),
             site_name: None, author: None, published_date: None, description: None,
-            markdown: cleaned.chars().take(max_chars).collect(),
+            markdown: cleaned.chars().take(400_000).collect(),
             chunks, passages, llms_txt: Vec::new(), fetch_error: None,
         }
     };

@@ -9,9 +9,14 @@ use crate::search::AppState;
 use crate::tinyfish::tinyfetch_markdown;
 use crate::validate::ExtractInput;
 
-fn truncate_page(mut page: ExtractedPage, max_chars: usize) -> ExtractedPage {
+fn truncate_page(mut page: ExtractedPage, max_chars: usize, query: &str, purpose: &str) -> ExtractedPage {
     // Keep markdown output bounded; chunks are kept only while they fit a modest attachment budget.
-    page.markdown = page.markdown.chars().take(max_chars).collect();
+    // With a query, select top-scoring blocks instead of head-only truncation.
+    if !query.trim().is_empty() && page.markdown.chars().count() > max_chars {
+        page.markdown = crate::extract::select_markdown_blocks(&page.markdown, query, purpose, max_chars);
+    } else {
+        page.markdown = page.markdown.chars().take(max_chars).collect();
+    }
     let mut used = 0usize;
     page.chunks.retain(|chunk| {
         let len = chunk.text.chars().count() + 40;
@@ -61,7 +66,7 @@ pub async fn handle_extract(state: &AppState, input: ExtractInput) -> Result<Val
             let purpose = input.purpose.as_deref().unwrap_or("");
             page.passages = select_passages(&mut page.chunks, query, purpose, 5, "page", Some("inline:html"));
         }
-        let page = truncate_page(page, input.max_chars);
+        let page = truncate_page(page, input.max_chars, query, input.purpose.as_deref().unwrap_or(""));
         let attachment = page_to_json(&page, input.max_chars).get("attachment").cloned();
         return Ok(json!({ "pages": [page_to_json(&page, input.max_chars)], "errors": [], "attachments": attachment.map(|a| vec![a]).unwrap_or_default() }));
     }
@@ -183,7 +188,7 @@ pub async fn handle_extract(state: &AppState, input: ExtractInput) -> Result<Val
     let mut attachments = Vec::new();
     for url in &urls {
         if let Some(page) = pages_by_url.remove(url) {
-            let page = truncate_page(page, input.max_chars);
+            let page = truncate_page(page, input.max_chars, query, purpose);
             let value = page_to_json(&page, input.max_chars);
             if let Some(attachment) = value.get("attachment") { attachments.push(attachment.clone()); }
             pages_json.push(value);

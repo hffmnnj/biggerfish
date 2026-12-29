@@ -471,6 +471,80 @@ fn term_weights(query: &str, purpose: &str) -> HashMap<String, f64> {
     weights
 }
 
+/// Split cleaned Markdown into blocks (headings, fenced code, table runs,
+/// paragraphs) without breaking fences or tables apart.
+fn markdown_blocks(markdown: &str) -> Vec<String> {
+    let mut blocks: Vec<String> = Vec::new();
+    let mut current: Vec<&str> = Vec::new();
+    let mut in_fence = false;
+    let flush = |current: &mut Vec<&str>, blocks: &mut Vec<String>| {
+        if !current.is_empty() {
+            blocks.push(current.join("\n"));
+            current.clear();
+        }
+    };
+    for line in markdown.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") {
+            if !in_fence { flush(&mut current, &mut blocks); }
+            current.push(line);
+            in_fence = !in_fence;
+            if !in_fence { flush(&mut current, &mut blocks); }
+            continue;
+        }
+        if in_fence { current.push(line); continue; }
+        if trimmed.is_empty() { flush(&mut current, &mut blocks); continue; }
+        if trimmed.starts_with('#') { flush(&mut current, &mut blocks); blocks.push(line.to_string()); continue; }
+        let is_table = trimmed.starts_with('|');
+        let prev_table = current.last().map(|l| l.trim_start().starts_with('|')).unwrap_or(false);
+        if is_table != prev_table && !current.is_empty() { flush(&mut current, &mut blocks); }
+        current.push(line);
+    }
+    flush(&mut current, &mut blocks);
+    blocks
+}
+
+/// Query-aware Markdown cap: when the full text exceeds the budget, keep the
+/// opening blocks plus the highest-scoring blocks for the query (document
+/// order) instead of a head-only truncation that drops deep sections.
+pub fn select_markdown_blocks(markdown: &str, query: &str, purpose: &str, max_chars: usize) -> String {
+    if max_chars == 0 || markdown.chars().count() <= max_chars { return markdown.to_string(); }
+    let blocks = markdown_blocks(markdown);
+    if blocks.len() <= 1 { return markdown.chars().take(max_chars).collect(); }
+    let mut scored: Vec<RawChunk> = blocks.iter().map(|b| RawChunk { text: b.clone(), section: None, score: 0.0 }).collect();
+    score_chunks(&mut scored, query, purpose);
+    let costs: Vec<usize> = blocks.iter().map(|b| b.chars().count() + 2).collect();
+    let mut chosen: Vec<bool> = vec![false; blocks.len()];
+    let mut used = 0usize;
+    let intro_budget = (max_chars / 5).max(200);
+    for (i, cost) in costs.iter().enumerate() {
+        if used + cost > intro_budget && i > 0 { break; }
+        chosen[i] = true;
+        used += cost;
+        if used >= intro_budget { break; }
+    }
+    let mut ranked: Vec<usize> = (0..blocks.len()).filter(|i| !chosen[*i]).collect();
+    ranked.sort_by(|a, b| scored[*b].score.partial_cmp(&scored[*a].score).unwrap_or(std::cmp::Ordering::Equal).then(a.cmp(b)));
+    for i in ranked {
+        if scored[i].score <= 0.0 && used > intro_budget { continue; }
+        let cost = costs[i] + 5;
+        if used + cost <= max_chars { chosen[i] = true; used += cost; }
+    }
+    let mut out = String::new();
+    let mut prev: Option<usize> = None;
+    for (i, block) in blocks.iter().enumerate() {
+        if !chosen[i] { continue; }
+        if let Some(p) = prev {
+            out.push_str("\n\n");
+            if i > p + 1 { out.push_str("…\n\n"); }
+        }
+        out.push_str(block);
+        prev = Some(i);
+        if out.chars().count() >= max_chars { break; }
+    }
+    if out.chars().count() > max_chars { out.chars().take(max_chars).collect() } else { out }
+}
+
 pub fn score_chunks(chunks: &mut [RawChunk], query: &str, purpose: &str) {
     if chunks.is_empty() { return; }
     let weights = term_weights(query, purpose);
@@ -724,7 +798,7 @@ fn meta_content(doc: &Html, attr: &str, value: &str) -> Option<String> {
     doc.select(&selector).next().and_then(|el| el.value().attr("content")).map(|s| normalize_ws(s)).filter(|s| !s.is_empty())
 }
 
-pub fn html_to_markdown(html: &str, base_url: Option<&str>, max_chars: usize) -> ExtractedPage {
+pub fn html_to_markdown(html: &str, base_url: Option<&str>, _max_chars: usize) -> ExtractedPage {
     let document = Html::parse_document(html);
     let title_sel = Selector::parse("title").unwrap();
     let h1_sel = Selector::parse("h1").unwrap();
@@ -770,7 +844,7 @@ pub fn html_to_markdown(html: &str, base_url: Option<&str>, max_chars: usize) ->
         author,
         published_date,
         description,
-        markdown: markdown.chars().take(max_chars).collect(),
+        markdown: markdown.chars().take(400_000).collect(),
         chunks,
         passages,
         llms_txt: Vec::new(),
@@ -808,6 +882,24 @@ mod tests {
         assert!(passages.iter().filter(|p| p.text.contains("Country:")).count() >= 2);
     }
 
+    #[test]
+    fn select_markdown_blocks_keeps_deep_relevant_sections() {
+        let fence = String::from_utf8(vec![96u8; 3]).unwrap();
+        let filler = "Generic background text about unrelated topics and history. ".repeat(30);
+        let mut doc = String::from("# Title\n\nIntroduction paragraph.\n\n");
+        for i in 0..12 {
+            doc.push_str(&format!("## Section {i}\n\n{filler}\n\n"));
+        }
+        doc.push_str("## Retry-After\n\nServers SHOULD send Retry-After with delay seconds when throttling clients.\n\n");
+        doc.push_str(&format!("{fence}\nlet x = retry_after();\n{fence}\n"));
+        let out = select_markdown_blocks(&doc, "Retry-After header delay seconds throttling", "", 1500);
+        assert!(out.chars().count() <= 1500, "len {}", out.chars().count());
+        assert!(out.contains("Retry-After"), "deep section retained");
+        assert!(out.contains("let x = retry_after();"), "code block retained intact");
+        assert!(out.starts_with("# Title"), "intro retained first");
+        let small = select_markdown_blocks("# A\n\nhello world this is a small doc\n", "anything", "", 1500);
+        assert_eq!(small, "# A\n\nhello world this is a small doc\n");
+    }
     #[test]
     fn cleans_boilerplate_and_rejects_bot_walls() {
         let html = "<html><head><title>Example Docs</title><meta name='description' content='A guide'></head><body><nav>Home Products Pricing Sign in</nav><main><h1>Install Guide</h1><p>Use the <strong>search</strong> endpoint with a query. It returns clean results.</p><aside class='cookie-banner'>Accept all cookies</aside><img src='x.png'><script>alert(1)</script></main><footer>Privacy Policy</footer></body></html>";
