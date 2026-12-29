@@ -548,6 +548,37 @@ Liquid Hit@1 monotonically (109/192 at w=0, 105 at 0.05/0.1, 101
 at 0.15, 90 at 0.25, 67 at 0.4; MRR 0.646 -> 0.495). Rejected
 without a live test.
 
+## Shipped-config answer guardrail (shipfinal)
+
+Current shipped binary (gate<=8, timeout 3200, evidence expansion,
+followup fixes) on :4139, DSQA-20 + BC12 vs TinyFish, Ember
+reader/judge: DSQA diff -0.069 (TF 0.787 / BF 0.718, 5W/5L/10T);
+BC diff +0.083 (TF 7/12 / BF 8/12, 1W/0L/11T). The DSQA BF
+absolute is the low end of the five-run range (0.72-0.84) with an
+even win/loss split; retrieval evidence for the shipped config is
+replicated (18/19) and BC BF is the best absolute yet (8/12), so
+no revert. Pooled paired AA over 5 runs (v4, final-auto,
+planfinal, gatefinal, shipfinal): DSQA +1.03 pts, BC +6.67 pts
+-> 73.7 (was 74.3 on 4 runs).
+
+## Context 4800 and gate<=12 screens (rejected)
+
+Balanced collects vs evidence baseline (18/19, MRR 0.750/0.792):
+context_chars 3600->4800 ran 18/17 (MRR 0.771/0.750); planner gate
+<=8 -> <=12 words ran 18/18 (MRR 0.764 x2, planned 22 vs 19/20).
+Both miss the adoption bar (total >=38, or >=37 with mean MRR
+>0.771). Offline analysis agreed: the only 9-12-word missing case
+was not rescued by forced-on either. Shipped config unchanged
+(gate<=8, context 3600).
+
+## TinyFetch fetch allowance
+
+Probe now returns RATE_LIMIT_EXCEEDED (daily free Fetch limit,
+resets 00:00 UTC = 17:00 MST): the mixed-source `recov`
+re-measurement cannot run before the 05:11 MST wrap and is
+deferred; enrichment uses native fetch meanwhile.
+
+
 
 
 
