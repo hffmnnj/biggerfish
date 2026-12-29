@@ -128,9 +128,15 @@ pub fn normalize_ws(text: &str) -> String {
 
 pub fn is_junk_text(text: &str) -> bool {
     let trimmed = text.trim();
-    if trimmed.len() < 80 { return true; }
+    if trimmed.is_empty() { return true; }
     let lower = trimmed.to_ascii_lowercase();
     if RE_BOT.is_match(&lower) && trimmed.len() < 1000 { return true; }
+    if trimmed.len() < 80 {
+        // Tiny pages are junk only when they cannot be real prose (parked
+        // domains, counters, lone labels). Short-but-real pages such as
+        // example.com carry a full alphabetic sentence and must survive.
+        return trimmed.chars().filter(|c| c.is_alphabetic()).count() < 20;
+    }
     false
 }
 
@@ -960,6 +966,17 @@ mod tests {
         assert!(is_junk_text("Checking your browser before accessing pmc.ncbi.nlm.nih.gov ... Enable JavaScript and cookies to continue."));
     }
 
+    #[test]
+    fn junk_text_keeps_short_real_pages() {
+        assert!(!is_junk_text("Example Domain: this domain is for documentation examples."));
+        assert!(is_junk_text("Home | Login"));
+        assert!(is_junk_text("404"));
+        assert!(is_junk_text(""));
+        assert!(is_junk_text("Checking your browser ... Enable JavaScript to continue."));
+        // Short real pages flow through clean_markdown instead of vanishing.
+        let cleaned = clean_markdown("Example Domain\n\nThis domain is for use in illustrative examples in documents.", true);
+        assert!(cleaned.contains("illustrative examples"), "cleaned: {cleaned}");
+    }
     #[test]
     fn chunks_sections_skip_references_and_rank_query_passages() {
         let md = "# History\n\nAbia Warriors were founded in Umuahia in 1993 and play in the Nigerian league.\n\n## 2015-16 season\n\nThe team finished with 12 wins, 8 draws and 8 losses and won their last match in October.\n\n## References\n\nRetrieved from https://example.com/references.\n";
