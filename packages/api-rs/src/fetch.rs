@@ -4,6 +4,9 @@ use serde_json::Value;
 use crate::extract::{chunk_markdown, clean_markdown, html_to_markdown, normalize_ws, parse_llms_txt, select_passages, ExtractedPage, LlmsDoc};
 use crate::tinyfish::{tinyfetch_markdown, FetchResponse};
 
+const PDF_MAX_BYTES: usize = 40 * 1024 * 1024;
+const PAGE_MAX_BYTES: usize = 3 * 1024 * 1024;
+
 #[derive(Debug, Clone)]
 pub struct FetchedRaw {
     pub input_url: String,
@@ -64,7 +67,7 @@ pub fn extracted_from_tinyfetch(raw: &FetchedRaw, query: &str, purpose: &str, ma
         author: raw.author.clone(),
         published_date: raw.published_date.clone(),
         description: raw.description.clone(),
-        markdown: cleaned.chars().take(max_chars).collect(),
+        markdown: cleaned.chars().take(400_000).collect(),
         chunks,
         passages,
         llms_txt: Vec::new(),
@@ -174,21 +177,32 @@ pub struct SafeResponse {
     pub body: Vec<u8>,
 }
 
+fn append_body_chunk(body: &mut Vec<u8>, chunk: &[u8], limit: usize, reject_oversize: bool) -> Result<bool, String> {
+    if chunk.len() > limit.saturating_sub(body.len()) {
+        if reject_oversize { return Err("pdf_too_large".into()); }
+        body.extend_from_slice(&chunk[..limit.saturating_sub(body.len())]);
+        return Ok(false);
+    }
+    body.extend_from_slice(chunk);
+    Ok(true)
+}
+
 pub async fn safe_get(raw_url: &str, timeout_ms: u64, max_bytes: usize) -> Result<SafeResponse, String> {
     let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
     let mut current = raw_url.to_string();
     for _hop in 0..5 {
         let (parsed, host, port) = validate_public_url(&current)?;
-        let addr = resolve_public(&host, port).await?;
+        let addr = tokio::time::timeout_at(deadline, resolve_public(&host, port)).await.map_err(|_| "timeout".to_string())??;
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() { return Err("timeout".into()); }
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(remaining)
             .resolve(&host, addr)
-            .user_agent("BiggerFish/0.4 (page-forge; +https://github.com/hffmnnj/biggerfish)")
+            .user_agent("Mozilla/5.0 (compatible; BiggerFish/0.5; +https://github.com/hffmnnj/biggerfish)")
             .build().map_err(|_| "network_error".to_string())?;
-        let response = client.get(parsed).header("Accept", "text/html, application/xhtml+xml, text/plain, text/markdown, application/pdf;q=0.9, */*;q=0.1")
+        let response = client.get(parsed).header("Accept", "text/html,application/xhtml+xml,application/pdf,text/plain,text/markdown;q=0.9,*/*;q=0.8")
+            .header("Accept-Language", "en-US,en;q=0.9")
             .send().await.map_err(|e| if e.is_timeout() { "timeout".to_string() } else { "network_error".to_string() })?;
         let status = response.status();
         if status.is_redirection() {
@@ -200,28 +214,25 @@ pub async fn safe_get(raw_url: &str, timeout_ms: u64, max_bytes: usize) -> Resul
         }
         if !status.is_success() { return Err(format!("http_{}", status.as_u16())); }
         let content_type = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        let mut limit = if max_bytes == PAGE_MAX_BYTES && content_type == "application/pdf" { PDF_MAX_BYTES } else { max_bytes };
         let mut body = Vec::new();
         let mut stream = response.bytes_stream();
         use futures_util::StreamExt;
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|e| if e.is_timeout() { "timeout".to_string() } else { "response_error".to_string() })?;
-            if body.len() + chunk.len() > max_bytes {
-                let take = max_bytes.saturating_sub(body.len());
-                body.extend_from_slice(&chunk[..take]);
-                break;
-            }
-            body.extend_from_slice(&chunk);
+            if max_bytes == PAGE_MAX_BYTES && body.is_empty() && chunk.starts_with(b"%PDF") { limit = PDF_MAX_BYTES; }
+            if !append_body_chunk(&mut body, &chunk, limit, limit == PDF_MAX_BYTES)? { break; }
         }
         return Ok(SafeResponse { final_url: current, status: status.as_u16(), content_type, body });
     }
     Err("redirect_denied".into())
 }
 
-async fn pdf_to_text(bytes: &[u8]) -> Result<String, String> {
+async fn pdf_to_text(bytes: &[u8], timeout: Duration) -> Result<String, String> {
     let unique = format!("biggerfish-{}-{}.pdf", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
     let path = std::env::temp_dir().join(unique);
     tokio::fs::write(&path, bytes).await.map_err(|_| "pdf_write_failed".to_string())?;
-    let output = tokio::time::timeout(Duration::from_millis(8000), tokio::process::Command::new("pdftotext").arg("-q").arg(&path).arg("-").output()).await;
+    let output = tokio::time::timeout(timeout, tokio::process::Command::new("pdftotext").kill_on_drop(true).arg("-q").arg(&path).arg("-").output()).await;
     let _ = tokio::fs::remove_file(&path).await;
     match output {
         Ok(Ok(result)) if result.status.success() => {
@@ -235,15 +246,18 @@ async fn pdf_to_text(bytes: &[u8]) -> Result<String, String> {
 }
 
 pub async fn fetch_native_page(url: &str, query: &str, purpose: &str, max_chars: usize, timeout_ms: u64) -> Result<ExtractedPage, String> {
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
     let is_pdf_url = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase().ends_with(".pdf");
-    let response = safe_get(url, timeout_ms, if is_pdf_url { 6 * 1024 * 1024 } else { 3 * 1024 * 1024 }).await?;
+    let response = safe_get(url, timeout_ms, if is_pdf_url { PDF_MAX_BYTES } else { PAGE_MAX_BYTES }).await?;
     let content_type = response.content_type.as_str();
     let is_pdf = is_pdf_url || content_type == "application/pdf" || response.body.starts_with(b"%PDF");
     if is_pdf {
-        let text = pdf_to_text(&response.body).await?;
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() { return Err("pdf_timeout".into()); }
+        let text = pdf_to_text(&response.body, remaining).await?;
         let cleaned = clean_markdown(&text, true);
         if cleaned.is_empty() { return Err("empty_content".into()); }
-        let title = cleaned.lines().find_map(|l| l.strip_prefix("# ").map(|s| s.trim().to_string())).unwrap_or_default();
+        let title = pdf_title(&cleaned);
         let mut chunks = chunk_markdown(&cleaned, 620);
         let passages = select_passages(&mut chunks, query, purpose, 4, "page", Some(&response.final_url));
         return Ok(ExtractedPage {
@@ -251,7 +265,7 @@ pub async fn fetch_native_page(url: &str, query: &str, purpose: &str, max_chars:
             final_url: Some(response.final_url),
             title,
             site_name: None, author: None, published_date: None, description: None,
-            markdown: cleaned.chars().take(max_chars).collect(),
+            markdown: cleaned.chars().take(400_000).collect(),
             chunks, passages, llms_txt: Vec::new(), fetch_error: None,
         });
     }
@@ -269,7 +283,7 @@ pub async fn fetch_native_page(url: &str, query: &str, purpose: &str, max_chars:
             final_url: Some(response.final_url.clone()),
             title: cleaned.lines().find_map(|l| l.strip_prefix("# ").map(|s| s.trim().to_string())).unwrap_or_default(),
             site_name: None, author: None, published_date: None, description: None,
-            markdown: cleaned.chars().take(max_chars).collect(),
+            markdown: cleaned.chars().take(400_000).collect(),
             chunks, passages, llms_txt: Vec::new(), fetch_error: None,
         }
     };
@@ -279,6 +293,16 @@ pub async fn fetch_native_page(url: &str, query: &str, purpose: &str, max_chars:
     page.chunks = chunks;
     page.url = url.to_string();
     Ok(page)
+}
+
+fn pdf_title(cleaned: &str) -> String {
+    cleaned.lines().find_map(|l| l.strip_prefix("# ").map(str::trim).filter(|s| !s.is_empty()))
+        .or_else(|| cleaned.lines().map(str::trim).find(|s| s.chars().any(char::is_alphabetic)))
+        .unwrap_or("").chars().take(200).collect()
+}
+
+fn retry_llms_failure(error: &str) -> bool {
+    matches!(error, "network_error" | "dns_failed" | "timeout" | "response_error" | "http_401" | "http_403" | "http_429" | "http_503")
 }
 
 pub async fn probe_llms_tinyfish(client: &reqwest::Client, urls: &[String], query: &str, purpose: &str, api_key: &str, endpoint: &str) -> (Vec<String>, Vec<LlmsDoc>) {
@@ -292,7 +316,6 @@ pub async fn probe_llms_tinyfish(client: &reqwest::Client, urls: &[String], quer
     for (candidate, result) in candidates.iter().zip(results) {
         match result {
             Ok(response) => {
-                if response.status >= 400 { failed_candidates.push(candidate.clone()); continue; }
                 let ct = response.content_type.as_str();
                 if !(ct.starts_with("text/") || ct.is_empty()) { continue; }
                 let text = String::from_utf8_lossy(&response.body).to_string();
@@ -300,7 +323,8 @@ pub async fn probe_llms_tinyfish(client: &reqwest::Client, urls: &[String], quer
                 if trimmed.starts_with("<!doctype") || trimmed.starts_with("<html") || trimmed.starts_with("<?xml") { continue; }
                 if let Some(doc) = parse_llms_txt(&text, candidate, query, purpose, 12000) { docs.push(doc); }
             }
-            Err(_) => failed_candidates.push(candidate.clone()),
+            Err(error) if retry_llms_failure(&error) => failed_candidates.push(candidate.clone()),
+            Err(_) => {},
         }
     }
     if docs.is_empty() && !failed_candidates.is_empty() {
@@ -314,4 +338,27 @@ pub async fn probe_llms_tinyfish(client: &reqwest::Client, urls: &[String], quer
         }
     }
     (candidates, docs)
+}
+
+#[cfg(test)]
+mod reliability_tests {
+    use super::*;
+    #[test]
+    fn llms_retry_only_transient_or_challenge_failures() {
+        for error in ["network_error", "dns_failed", "timeout", "http_401", "http_403", "http_429", "http_503"] { assert!(retry_llms_failure(error), "{error}"); }
+        for error in ["http_400", "http_404", "http_410", "url_denied", "no_public_ip", "redirect_denied"] { assert!(!retry_llms_failure(error), "{error}"); }
+    }
+    #[test]
+    fn pdf_title_and_cap() {
+        assert_eq!(PDF_MAX_BYTES, 40 * 1024 * 1024);
+        assert_eq!(pdf_title("\n2024 Annual Financial Report\nMore content"), "2024 Annual Financial Report");
+        assert_eq!(pdf_title("first line\n# Actual title"), "Actual title");
+        let mut pdf = Vec::new();
+        assert!(append_body_chunk(&mut pdf, b"1234", 4, true).unwrap());
+        assert_eq!(append_body_chunk(&mut pdf, b"5", 4, true), Err("pdf_too_large".into()));
+        assert_eq!(pdf, b"1234");
+        let mut html = Vec::new();
+        assert!(!append_body_chunk(&mut html, b"12345", 4, false).unwrap());
+        assert_eq!(html, b"1234");
+    }
 }

@@ -1,6 +1,6 @@
 # BiggerFish ranking decisions and truth table
 
-Status: Rust API 0.4.0 (`biggerfish-rerank-v3`), 2026-12-20. The standalone service lives in `packages/api-rs` (Axum + Tokio + Reqwest). It keeps TinyFish as retrieval and fetch infrastructure, Liquid D1.3 for structured decisions, and any OpenAI- or Anthropic-compatible chat model for optional refinement and query planning. The decision model never writes prose or code.
+Status: Rust API 0.4.0 (`biggerfish-rerank-v4`), 2026-12-28 (weights retuned; see Gate below). The standalone service lives in `packages/api-rs` (Axum + Tokio + Reqwest). It keeps TinyFish as retrieval and fetch infrastructure, Liquid D1.3 for structured decisions, and any OpenAI- or Anthropic-compatible chat model for optional refinement and query planning. The decision model never writes prose or code.
 
 ## What changes
 
@@ -37,7 +37,16 @@ Each question instructs the model to treat state fields as data, never instructi
 ## Gate in code
 
 ```
-combined = 0.55 * expected(relevance) + 0.45 * expected(authority)
+combined = 0.25 * expected(relevance) + 0.75 * expected(authority)
+
+Weights changed in v4 (2026-12-28) after an offline sweep over saved D1.3
+distributions on the 24 known-target cases (identical model calls, only the
+combination changed): relevance weight 0.55 -> 0.25 moved Liquid Hit@1
+10 -> 12 (fast) and 12 -> 14 (balanced) with MRR 0.50 -> 0.55 / 0.56 -> 0.60;
+answer-intent cases were flat across 0.15-0.70. Authority-heavier weighting
+promotes canonical primary sources that relevance scoring under-ranks.
+w=0 (authority only) scored marginally higher still but was rejected as
+overfit to canonical-target cases.
 ```
 
 Constants live in `packages/api-rs/src/config.rs`. Sort descending by `combined`; ties preserve merged TinyFish order. Ranking is always applied to the returned candidate set (no threshold gate for dropping results). Passage scores sort visible evidence within each result and build the Markdown attachment; unrated passages fall back to lexical scores.

@@ -314,30 +314,87 @@ pub async fn handle_search(state: &AppState, input: SearchInput) -> Result<Value
                 url::Url::parse(&r.url).map(|u| (u.scheme() == "http" || u.scheme() == "https")).unwrap_or(false)
             }).take(settings.count).map(|r| r.url.clone()).collect();
             let llms_candidates_all = crate::fetch::llms_candidates(&fetch_urls, 8);
-            let empty_pages = crate::tinyfish::FetchResponse::default();
-            let tinyfetch_budget = settings.budget_ms.saturating_sub(800).max(1500);
-            let native_budget = settings.page_timeout_ms.min(6000);
             let purpose_text = input.purpose.clone().unwrap_or_default();
-            let pages_future = tokio::time::timeout(Duration::from_millis(tinyfetch_budget), tinyfetch_markdown(&state.client, &fetch_urls, tinyfish_key, &config.tinyfish_fetch_endpoint, settings.page_timeout_ms, tinyfetch_budget));
-            let llms_future = tokio::time::timeout(Duration::from_millis(settings.budget_ms), probe_llms_tinyfish(&state.client, &fetch_urls, &input.query, input.purpose.as_deref().unwrap_or(""), tinyfish_key, &config.tinyfish_fetch_endpoint));
-            // Bound each native fetch independently so one slow page cannot discard the others.
-            let native_future = futures_util::future::join_all(fetch_urls.iter().map(|url| {
+            // Race native per-URL fetches against chunked TinyFetch: collect the first
+            // success per URL and stop at the fetch deadline instead of waiting for
+            // every source to finish. A single 10-URL TinyFetch batch is all-or-nothing
+            // under its outer timeout, so chunks of five keep partial results alive.
+            let llms_cap_ms = settings.budget_ms.min(3600);
+            let llms_future = tokio::time::timeout(Duration::from_millis(llms_cap_ms), probe_llms_tinyfish(&state.client, &fetch_urls, &input.query, input.purpose.as_deref().unwrap_or(""), tinyfish_key, &config.tinyfish_fetch_endpoint));
+            let native_budget = settings.page_timeout_ms.min(6000);
+            let mut native_stream: futures_util::stream::FuturesUnordered<_> = futures_util::stream::FuturesUnordered::new();
+            for url in &fetch_urls {
                 let url = url.clone();
                 let query = input.query.clone();
                 let purpose = purpose_text.clone();
-                async move {
+                native_stream.push(async move {
                     let result = match tokio::time::timeout(Duration::from_millis(native_budget), crate::fetch::fetch_native_page(&url, &query, &purpose, 4000, native_budget)).await {
                         Ok(result) => result,
                         Err(_) => Err("timeout".to_string()),
                     };
                     (url, result)
+                });
+            }
+            let tiny_client = state.client.clone();
+            let tiny_key = tinyfish_key.to_string();
+            let tiny_endpoint = config.tinyfish_fetch_endpoint.clone();
+            let tiny_page_timeout = settings.page_timeout_ms;
+            let tiny_outer = settings.budget_ms;
+            let tiny_chunks: Vec<Vec<String>> = fetch_urls.chunks(5).map(|chunk| chunk.to_vec()).collect();
+            let tiny_future = async move {
+                let futs = tiny_chunks.into_iter().map(|urls| {
+                    let client = tiny_client.clone();
+                    let key = tiny_key.clone();
+                    let endpoint = tiny_endpoint.clone();
+                    async move { tinyfetch_markdown(&client, &urls, &key, &endpoint, tiny_page_timeout, tiny_outer).await }
+                });
+                let results = futures_util::future::join_all(futs).await;
+                let mut merged = crate::tinyfish::FetchResponse::default();
+                for result in results {
+                    if let Ok(response) = result {
+                        merged.results.extend(response.results);
+                        merged.errors.extend(response.errors);
+                    }
                 }
-            }));
-            let (pages_result, llms_result, native_result) = tokio::join!(pages_future, llms_future, native_future);
-            let pages_response = pages_result.ok().and_then(|r| r.ok()).unwrap_or(empty_pages);
+                merged
+            };
+            let fetch_deadline_ms = settings.budget_ms;
+            let total_urls = fetch_urls.len();
+            let race_future = async move {
+                use futures_util::StreamExt;
+                tokio::pin!(tiny_future);
+                let mut tiny_done = false;
+                let mut tiny_response = crate::tinyfish::FetchResponse::default();
+                let mut native_by_url: HashMap<String, ExtractedPage> = HashMap::new();
+                let mut resolved: HashSet<String> = HashSet::new();
+                let deadline = tokio::time::sleep(Duration::from_millis(fetch_deadline_ms));
+                tokio::pin!(deadline);
+                loop {
+                    if resolved.len() >= total_urls || (tiny_done && native_stream.is_empty()) { break; }
+                    tokio::select! {
+                        biased;
+                        _ = &mut deadline => break,
+                        item = native_stream.next(), if !native_stream.is_empty() => {
+                            if let Some((url, Ok(page))) = item {
+                                resolved.insert(url.clone());
+                                native_by_url.insert(url, page);
+                            }
+                        }
+                        response = &mut tiny_future, if !tiny_done => {
+                            tiny_done = true;
+                            tiny_response = response;
+                            for item in &tiny_response.results {
+                                if let Some(url) = item.as_object().and_then(|obj| obj.get("url")).and_then(|v| v.as_str()) {
+                                    resolved.insert(url.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+                (tiny_response, native_by_url)
+            };
+            let ((pages_response, native_by_url), llms_result) = tokio::join!(race_future, llms_future);
             let (candidate_urls, llms_docs) = llms_result.ok().unwrap_or_else(|| (llms_candidates_all.clone(), Vec::new()));
-            let mut native_by_url: HashMap<String, ExtractedPage> = HashMap::new();
-            for (url, page) in native_result { if let Ok(page) = page { native_by_url.insert(url, page); } }
             let (raw_pages, _) = parse_tinyfetch_response(&pages_response);
             let raw_by_url: HashMap<String, crate::fetch::FetchedRaw> = raw_pages.into_iter().map(|p| (p.input_url.clone(), p)).collect();
             let llms_found_urls: Vec<String> = llms_docs.iter().map(|d| d.url.clone()).collect();
@@ -345,11 +402,18 @@ pub async fn handle_search(state: &AppState, input: SearchInput) -> Result<Value
             let mut per_result_llms: HashMap<usize, Vec<LlmsDoc>> = HashMap::new();
             let mut native_fallback_pages = 0usize;
             for (index, result) in prepared.iter().enumerate().take(settings.count) {
-                if let Some(page) = raw_by_url.get(&result.url).and_then(|raw| extracted_from_tinyfetch(raw, &input.query, input.purpose.as_deref().unwrap_or(""), 4000)) {
-                    per_result_pages.insert(index, page);
-                } else if let Some(page) = native_by_url.get(&result.url) {
-                    per_result_pages.insert(index, page.clone());
+                let tiny_page = raw_by_url.get(&result.url).and_then(|raw| extracted_from_tinyfetch(raw, &input.query, input.purpose.as_deref().unwrap_or(""), 4000));
+                let native_page = native_by_url.get(&result.url);
+                let use_native = match (&tiny_page, native_page) {
+                    (Some(t), Some(n)) => crate::extract::page_richness(n) > crate::extract::page_richness(t),
+                    (None, Some(_)) => true,
+                    _ => false,
+                };
+                if use_native {
+                    per_result_pages.insert(index, native_page.unwrap().clone());
                     native_fallback_pages += 1;
+                } else if let Some(page) = tiny_page {
+                    per_result_pages.insert(index, page);
                 }
                 let normalized = llms_candidates_for_url(&result.url).into_iter().map(|u| u.trim_end_matches('/').to_ascii_lowercase()).collect::<HashSet<_>>();
                 let matched: Vec<LlmsDoc> = llms_docs.iter().filter(|d| normalized.contains(&d.url.trim_end_matches('/').to_ascii_lowercase())).cloned().collect();

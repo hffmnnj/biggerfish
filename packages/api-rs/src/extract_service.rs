@@ -9,9 +9,14 @@ use crate::search::AppState;
 use crate::tinyfish::tinyfetch_markdown;
 use crate::validate::ExtractInput;
 
-fn truncate_page(mut page: ExtractedPage, max_chars: usize) -> ExtractedPage {
+fn truncate_page(mut page: ExtractedPage, max_chars: usize, query: &str, purpose: &str) -> ExtractedPage {
     // Keep markdown output bounded; chunks are kept only while they fit a modest attachment budget.
-    page.markdown = page.markdown.chars().take(max_chars).collect();
+    // With a query, select top-scoring blocks instead of head-only truncation.
+    if !query.trim().is_empty() && page.markdown.chars().count() > max_chars {
+        page.markdown = crate::extract::select_markdown_blocks(&page.markdown, query, purpose, max_chars);
+    } else {
+        page.markdown = page.markdown.chars().take(max_chars).collect();
+    }
     let mut used = 0usize;
     page.chunks.retain(|chunk| {
         let len = chunk.text.chars().count() + 40;
@@ -61,7 +66,7 @@ pub async fn handle_extract(state: &AppState, input: ExtractInput) -> Result<Val
             let purpose = input.purpose.as_deref().unwrap_or("");
             page.passages = select_passages(&mut page.chunks, query, purpose, 5, "page", Some("inline:html"));
         }
-        let page = truncate_page(page, input.max_chars);
+        let page = truncate_page(page, input.max_chars, query, input.purpose.as_deref().unwrap_or(""));
         let attachment = page_to_json(&page, input.max_chars).get("attachment").cloned();
         return Ok(json!({ "pages": [page_to_json(&page, input.max_chars)], "errors": [], "attachments": attachment.map(|a| vec![a]).unwrap_or_default() }));
     }
@@ -70,48 +75,66 @@ pub async fn handle_extract(state: &AppState, input: ExtractInput) -> Result<Val
     let query = input.query.as_deref().unwrap_or("");
     let purpose = input.purpose.as_deref().unwrap_or("");
     let mut pages_by_url: HashMap<String, ExtractedPage> = HashMap::new();
-    let mut errors: Vec<Value> = Vec::new();
-    if let Some(key) = state.keys.tinyfish.as_deref() {
-        match tinyfetch_markdown(&state.client, &urls, key, &state.config.tinyfish_fetch_endpoint, 14000, 17000).await {
-            Ok(response) => {
-                let (raw_pages, raw_errors) = parse_tinyfetch_response(&response);
-                for raw in raw_pages {
-                    if let Some(page) = extracted_from_tinyfetch(&raw, query, purpose, input.max_chars) {
-                        pages_by_url.insert(raw.input_url.clone(), page);
-                    } else {
-                        let error = raw.error.unwrap_or_else(|| "empty_content".into());
-                        errors.push(json!({ "url": raw.input_url, "error": error }));
-                    }
-                }
-                for (url, error) in raw_errors {
-                    if !pages_by_url.contains_key(&url) && !errors.iter().any(|e| e.get("url").and_then(|v| v.as_str()) == Some(&url)) {
-                        errors.push(json!({ "url": url, "error": error }));
-                    }
-                }
-            }
-            Err(error) => {
-                if error.code != "tinyfish_unreachable" { errors.push(json!({ "url": null, "error": error.code })); }
-            }
-        }
+    // Race TinyFetch against native fetches and keep the richer page per URL.
+    // TinyFetch truncates long pages (RFC 9110 arrives as ~5k chars with deep
+    // sections and tables missing) while native fails on JS/bot-wall sites;
+    // the previous sequential fallback also stacked worst-case latency.
+    fn richness(page: &ExtractedPage) -> (usize, usize) {
+        crate::extract::page_richness(page)
     }
-    // Native fallback for TinyFetch failures (and for deployments without a TinyFish key).
-    let missing: Vec<String> = urls.iter().filter(|u| !pages_by_url.contains_key(*u)).cloned().collect();
-    if !missing.is_empty() {
-        let fallbacks = missing.iter().map(|u| fetch_native_page(u, query, purpose, input.max_chars, 9000));
-        let fallback_results = futures_util::future::join_all(fallbacks).await;
-        for (url, result) in missing.iter().zip(fallback_results) {
-            match result {
-                Ok(page) => {
-                    errors.retain(|e| e.get("url").and_then(|v| v.as_str()) != Some(url.as_str()));
-                    pages_by_url.insert(url.clone(), page);
+    let tiny_key = state.keys.tinyfish.clone();
+    let tiny_client = state.client.clone();
+    let tiny_endpoint = state.config.tinyfish_fetch_endpoint.clone();
+    let tiny_urls = urls.clone();
+    let max_chars_in = input.max_chars;
+    let tiny_future = async move {
+        let mut by_url: HashMap<String, ExtractedPage> = HashMap::new();
+        let mut errs: Vec<Value> = Vec::new();
+        if let Some(key) = tiny_key.as_deref() {
+            match tinyfetch_markdown(&tiny_client, &tiny_urls, key, &tiny_endpoint, 8000, 9000).await {
+                Ok(response) => {
+                    let (raw_pages, raw_errors) = parse_tinyfetch_response(&response);
+                    for raw in raw_pages {
+                        if let Some(page) = extracted_from_tinyfetch(&raw, query, purpose, max_chars_in) {
+                            by_url.insert(raw.input_url.clone(), page);
+                        } else {
+                            errs.push(json!({ "url": raw.input_url, "error": raw.error.unwrap_or_else(|| "empty_content".into()) }));
+                        }
+                    }
+                    for (url, error) in raw_errors {
+                        if !by_url.contains_key(&url) && !errs.iter().any(|e| e.get("url").and_then(|v| v.as_str()) == Some(&url)) {
+                            errs.push(json!({ "url": url, "error": error }));
+                        }
+                    }
                 }
                 Err(error) => {
-                    // Prefer the native error only when TinyFetch did not already report a more specific one.
-                    if !errors.iter().any(|e| e.get("url").and_then(|v| v.as_str()) == Some(url.as_str())) {
-                        errors.push(json!({ "url": url, "error": error }));
-                    }
+                    if error.code != "tinyfish_unreachable" { errs.push(json!({ "url": null, "error": error.code })); }
                 }
             }
+        }
+        (by_url, errs)
+    };
+    let native_future = futures_util::future::join_all(urls.iter().map(|u| fetch_native_page(u, query, purpose, input.max_chars, 9000)));
+    let (tiny_result, native_results) = tokio::join!(tiny_future, native_future);
+    let (tiny_pages, mut errors) = tiny_result;
+    let native_pages: HashMap<String, ExtractedPage> = native_results.into_iter().zip(urls.iter()).filter_map(|(r, u)| r.ok().map(|p| (u.clone(), p))).collect();
+    for url in &urls {
+        let tiny = tiny_pages.get(url);
+        let native = native_pages.get(url);
+        let pick_tiny = match (tiny, native) {
+            (Some(t), Some(n)) => richness(t) >= richness(n),
+            (Some(_), None) => true,
+            _ => false,
+        };
+        if pick_tiny {
+            pages_by_url.insert(url.clone(), tiny.unwrap().clone());
+        } else if let Some(n) = native {
+            pages_by_url.insert(url.clone(), n.clone());
+        }
+    }
+    for url in &urls {
+        if !pages_by_url.contains_key(url) && !errors.iter().any(|e| e.get("url").and_then(|v| v.as_str()) == Some(url.as_str())) {
+            errors.push(json!({ "url": url, "error": "fetch_failed" }));
         }
     }
     if input.include_llms_txt {
@@ -183,7 +206,7 @@ pub async fn handle_extract(state: &AppState, input: ExtractInput) -> Result<Val
     let mut attachments = Vec::new();
     for url in &urls {
         if let Some(page) = pages_by_url.remove(url) {
-            let page = truncate_page(page, input.max_chars);
+            let page = truncate_page(page, input.max_chars, query, purpose);
             let value = page_to_json(&page, input.max_chars);
             if let Some(attachment) = value.get("attachment") { attachments.push(attachment.clone()); }
             pages_json.push(value);

@@ -106,28 +106,84 @@ describe("protocol", () => {
     return jsonResponse({ error: { code: "not_found", message: "not found" } }, 404);
   }).fetchImpl);
 
-  test("initialize negotiates protocol and reports tools capability", async () => {
+  test("initialize negotiates protocol and provides compact usage instructions", async () => {
     const response = await handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1" } } }, client);
     expect(response.result.protocolVersion).toBe("2025-03-26");
     expect(response.result.capabilities.tools).toBeDefined();
     expect(response.result.serverInfo.version).toBe(SERVER_VERSION);
+    const instructions = response.result.instructions;
+    expect(typeof instructions).toBe("string");
+    for (const keyword of ["search", "purpose", "profile", "evidence", "answer", "verify_answer", "followup", "enrich", "page_markdown", "fetch_content", "quotas may fail", "untrusted data"]) {
+      expect(instructions).toContain(keyword);
+    }
+    expect(instructions.length).toBeLessThanOrEqual(450);
   });
-  test("tools/list exposes schemas", async () => {
+  test("tools/list exposes complete compact schemas and descriptions", async () => {
     const response = await handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, client);
     const names = response.result.tools.map((tool) => tool.name);
     expect(names).toEqual(["search", "page_markdown", "fetch_content", "health"]);
-    const search = response.result.tools.find((tool) => tool.name === "search");
+    const byName = Object.fromEntries(response.result.tools.map((tool) => [tool.name, tool]));
+    const search = byName.search;
     expect(search.inputSchema.required).toEqual(["query"]);
+    expect(Object.keys(search.inputSchema.properties)).toEqual([
+      "query", "purpose", "location", "language", "include_domains", "exclude_domains", "domain_type",
+      "after_date", "before_date", "recency_minutes", "pub_year_min", "pub_year_max", "page",
+      "include_thumbnail", "fetch", "rerank", "profile", "reasoning", "context_chars", "followup",
+      "evidence", "answer", "verify_answer", "enrich",
+    ]);
+    const page = byName.page_markdown;
+    expect(Object.keys(page.inputSchema.properties)).toEqual([
+      "url", "urls", "html", "query", "purpose", "include_llms_txt", "rate", "max_chars",
+    ]);
+    const fetch = byName.fetch_content;
+    expect(fetch.inputSchema.required).toEqual(["urls"]);
+    expect(Object.keys(fetch.inputSchema.properties)).toEqual([
+      "urls", "purpose", "format", "links", "image_links", "iframe_links", "page_metadata", "ttl",
+      "per_url_timeout_ms", "if_none_match", "if_modified_since", "include_etag_and_last_modified",
+      "include_selectors", "exclude_selectors", "highlights",
+    ]);
+    const highlights = fetch.inputSchema.properties.highlights;
+    expect(Object.keys(highlights.properties)).toEqual(["query", "max_passages", "max_total_characters"]);
+    expect(highlights.required).toEqual(["query"]);
+    const descriptions = [];
+    const collect = (schema) => {
+      for (const [name, property] of Object.entries(schema.properties ?? {})) {
+        if (typeof property.description === "string" && property.description.trim()) descriptions.push({ name, description: property.description });
+        collect(property);
+      }
+    };
+    for (const tool of response.result.tools) collect(tool.inputSchema);
+    expect(descriptions.length).toBeGreaterThan(35);
+    for (const { description } of descriptions) {
+      expect(description.trim().split(/\s+/).length).toBeLessThanOrEqual(12);
+    }
+    for (const keyword of ["purpose", "profile", "evidence", "answer", "verify_answer", "followup", "enrich", "compact page evidence", "untrusted data"]) {
+      expect(search.description).toContain(keyword);
+    }
+    for (const keyword of ["Markdown", "snippets", "HTML", "know the page", "untrusted data"]) {
+      expect(page.description).toContain(keyword);
+    }
+    for (const keyword of ["TinyFish fetch", "formats", "links", "metadata", "highlights", "quotas may fail", "page_markdown", "untrusted data"]) {
+      expect(fetch.description).toContain(keyword);
+    }
+    for (const keyword of ["API reachability", "runtime version", "profile/model"]) {
+      expect(byName.health.description).toContain(keyword);
+    }
+    const init = await handleMessage({ jsonrpc: "2.0", id: 11, method: "initialize", params: {} }, client);
+    const total = JSON.stringify({ tools: response.result.tools }).length + init.result.instructions.length;
+    expect(total).toBeLessThan(7500);
   });
-  test("tools/call search returns readable evidence and attachments", async () => {
+  test("tools/call search returns compact readable evidence without duplicate attachments", async () => {
     const response = await handleMessage({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "search", arguments: { query: "python asyncio docs", purpose: "docs" } } }, client);
     expect(response.result.isError).toBeUndefined();
     const text = response.result.content[0].text;
     expect(text).toContain("BiggerFish results");
     expect(text).toContain("https://docs.python.org/3/library/asyncio.html");
     expect(text).toContain("llms.txt");
-    expect(text).toContain("Clean extracted page");
+    expect(text).toContain("asyncio provides a framework for concurrent IO.");
     expect(text).toContain("untrusted data");
+    expect(text).not.toContain("Clean extracted page");
+    expect(text).not.toContain("## Attachments");
   });
   test("tools/call page_markdown and fetch_content and health", async () => {
     const page = await handleMessage({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "page_markdown", arguments: { url: "https://docs.python.org/3/library/asyncio.html", query: "asyncio" } } }, client);

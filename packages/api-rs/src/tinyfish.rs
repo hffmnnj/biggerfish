@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::time::Duration;
+use std::time::Instant;
+use std::sync::{LazyLock, Mutex};
+use std::collections::HashMap;
 use crate::error::ApiError;
 use crate::validate::{DomainType, FetchInput, SearchInput};
 
@@ -66,6 +69,40 @@ pub struct FetchResponse {
     pub errors: Vec<Value>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+// Only markdown enrichment calls use this breaker; search and explicit fetch remain independent.
+static FETCH_COOLDOWNS: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+const MIN_COOLDOWN: u64 = 60;
+const MAX_COOLDOWN: u64 = 24 * 60 * 60;
+
+fn cooldown_seconds(retry_after: Option<&str>, insufficient_credits: bool) -> u64 {
+    retry_after.and_then(|v| v.trim().parse::<u64>().ok())
+        .unwrap_or(if insufficient_credits { 3600 } else { 300 })
+        .clamp(MIN_COOLDOWN, MAX_COOLDOWN)
+}
+
+fn cooldown_remaining(deadline: Option<Instant>, now: Instant) -> Option<Duration> {
+    deadline.and_then(|d| d.checked_duration_since(now)).filter(|d| !d.is_zero())
+}
+
+fn enrichment_cooldown(endpoint: &str) -> Option<Duration> {
+    let now = Instant::now();
+    let mut entries = FETCH_COOLDOWNS.lock().unwrap_or_else(|e| e.into_inner());
+    entries.retain(|_, deadline| *deadline > now);
+    cooldown_remaining(entries.get(endpoint).copied(), now)
+}
+
+fn note_enrichment_cooldown(endpoint: &str, error: &ApiError) {
+    if error.code != "tinyfish_rate_limited" && error.code != "tinyfish_insufficient_credits" { return; }
+    let seconds = cooldown_seconds(error.retry_after.as_deref(), error.code == "tinyfish_insufficient_credits");
+    let now = Instant::now();
+    let mut entries = FETCH_COOLDOWNS.lock().unwrap_or_else(|e| e.into_inner());
+    entries.retain(|_, deadline| *deadline > now);
+    // Endpoint configuration is bounded too, even if dynamically supplied.
+    if entries.len() >= 64 && !entries.contains_key(endpoint) { return; }
+    let deadline = now + Duration::from_secs(seconds);
+    entries.entry(endpoint.to_string()).and_modify(|d| *d = (*d).max(deadline)).or_insert(deadline);
 }
 
 fn count_u32(value: Option<&Value>, max: u32) -> Option<u32> {
@@ -159,7 +196,7 @@ async fn upstream_error(response: reqwest::Response, label: &str) -> ApiError {
         let body = response.json::<Value>().await.ok();
         let upstream_code = body.as_ref().and_then(|b| b.pointer("/error/code")).and_then(|v| v.as_str());
         if upstream_code == Some("INSUFFICIENT_CREDITS") {
-            return ApiError::new(502, "tinyfish_insufficient_credits", "TinyFish wallet balance is insufficient");
+            return ApiError::new(502, "tinyfish_insufficient_credits", "TinyFish wallet balance is insufficient").with_retry_after(retry_after);
         }
         return ApiError::new(502, "tinyfish_forbidden", "TinyFish rejected the request");
     }
@@ -167,7 +204,7 @@ async fn upstream_error(response: reqwest::Response, label: &str) -> ApiError {
         429 => ApiError::new(429, "tinyfish_rate_limited", "TinyFish rate limited the request").with_retry_after(retry_after),
         400 | 422 => ApiError::new(400, "tinyfish_invalid_request", "TinyFish rejected the search or fetch parameters"),
         401 => ApiError::new(502, "tinyfish_auth_failed", "TinyFish rejected the configured API key"),
-        402 => ApiError::new(502, "tinyfish_insufficient_credits", "TinyFish wallet balance is insufficient"),
+        402 => ApiError::new(502, "tinyfish_insufficient_credits", "TinyFish wallet balance is insufficient").with_retry_after(retry_after),
         503 => ApiError::new(503, "tinyfish_unavailable", "TinyFish is unavailable").with_retry_after(retry_after),
         _ => ApiError::new(502, "tinyfish_upstream_error", format!("TinyFish {label} failed with status {}", status.as_u16())),
     }
@@ -259,11 +296,61 @@ pub async fn fetch_tinyfish(client: &reqwest::Client, input: &FetchInput, api_ke
 
 pub async fn tinyfetch_markdown(client: &reqwest::Client, urls: &[String], api_key: &str, endpoint: &str, per_url_timeout_ms: u64, outer_timeout_ms: u64) -> Result<FetchResponse, ApiError> {
     if urls.is_empty() { return Ok(FetchResponse::default()); }
+    if let Some(remaining) = enrichment_cooldown(endpoint) {
+        return Err(ApiError::new(429, "tinyfish_rate_limited", "TinyFish fetch enrichment is cooling down")
+            .with_retry_after(Some(remaining.as_secs().saturating_add(1).to_string())));
+    }
     let body = serde_json::json!({
         "urls": urls,
         "format": "markdown",
         "page_metadata": true,
         "per_url_timeout_ms": per_url_timeout_ms,
     });
-    fetch_tinyfish_json(client, &body, api_key, endpoint, outer_timeout_ms).await
+    let result = fetch_tinyfish_json(client, &body, api_key, endpoint, outer_timeout_ms).await;
+    if let Err(error) = &result { note_enrichment_cooldown(endpoint, error); }
+    result
+}
+
+#[cfg(test)]
+mod cooldown_tests {
+    use super::*;
+    #[test]
+    fn cooldown_is_bounded_and_expires() {
+        assert_eq!(cooldown_seconds(Some("1"), false), 60);
+        assert_eq!(cooldown_seconds(Some("9999999"), false), 86400);
+        assert_eq!(cooldown_seconds(None, true), 3600);
+        let now = Instant::now();
+        assert_eq!(cooldown_remaining(Some(now + Duration::from_secs(5)), now), Some(Duration::from_secs(5)));
+        assert_eq!(cooldown_remaining(Some(now), now), None);
+    }
+    #[test]
+    fn enrichment_breaker_is_endpoint_scoped_and_ignores_other_errors() {
+        let a = "test://cooldown-a";
+        let b = "test://cooldown-b";
+        note_enrichment_cooldown(a, &ApiError::new(502, "tinyfish_unreachable", "offline"));
+        assert!(enrichment_cooldown(a).is_none());
+        note_enrichment_cooldown(a, &ApiError::new(429, "tinyfish_rate_limited", "limited").with_retry_after(Some("60".into())));
+        assert!(enrichment_cooldown(a).is_some());
+        assert!(enrichment_cooldown(b).is_none());
+    }
+    #[tokio::test]
+    async fn rate_limited_enrichment_short_circuits_the_next_request() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/fetch", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = [0u8; 4096];
+            let _ = stream.read(&mut request).await.unwrap();
+            stream.write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+        });
+        let client = reqwest::Client::new();
+        let urls = vec!["https://example.com".to_string()];
+        let first = tinyfetch_markdown(&client, &urls, "test", &endpoint, 1000, 2000).await.unwrap_err();
+        server.await.unwrap();
+        let second = tinyfetch_markdown(&client, &urls, "test", &endpoint, 1000, 2000).await.unwrap_err();
+        assert_eq!(first.code, "tinyfish_rate_limited");
+        assert_eq!(second.code, "tinyfish_rate_limited");
+        assert!(second.message.contains("cooling down"));
+    }
 }
