@@ -17,6 +17,11 @@ const CASES: Case[] = [
   { id: "rfc9110", url: "https://www.rfc-editor.org/rfc/rfc9110.html", query: "Retry-After header delay seconds", expect: { min_md: 3000, must_contain: ["Retry-After"] } },
   { id: "wikipedia-lang-table", url: "https://en.wikipedia.org/wiki/Comparison_of_programming_languages", query: "programming language paradigm typed compiled comparison table", expect: { min_md: 3000, table: true } },
   { id: "tinyfish-docs", url: "https://docs.tinyfish.ai/tinysearch/api/search", query: "TinySearch API search parameters", expect: { min_md: 500 } },
+  { id: "mdn-array-map", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map", query: "Array.prototype.map creates new array transformed elements example", expect: { code: true, min_md: 3000, must_contain: ["Array.prototype.map"] } },
+  { id: "mdn-http-status", url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Status", query: "HTTP response status codes 404 not found", expect: { min_md: 3000, must_contain: ["404 Not Found"] } },
+  { id: "arxiv-attention", url: "https://arxiv.org/abs/1706.03762", query: "Attention is all you need transformer model abstract", expect: { min_md: 3000, must_contain: ["Attention"] } },
+  { id: "pkg-go-http", url: "https://pkg.go.dev/net/http", query: "net/http Server ListenAndServe package documentation", expect: { code: true, min_md: 3000, must_contain: ["ListenAndServe"] } },
+  { id: "python-tutorial-datastructures", url: "https://docs.python.org/3/tutorial/datastructures.html", query: "Python lists mutable sequence data structures tutorial", expect: { code: true, min_md: 3000, must_contain: ["Data Structures"] } },
   { id: "example-tiny", url: "https://example.com/", query: "example domain", expect: { empty_ok: true } },
 ];
 const JUNK = /(cookie|subscribe|sign up for|newsletter|all rights reserved|terms of use|privacy policy|we use cookies)/i;
