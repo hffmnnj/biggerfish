@@ -282,6 +282,18 @@ zero). December 20 Luna runs retained, labelled historical. Fast
 replicates against live final config were identical (finalfast /
 finalfastb: Liquid 12, returned 12, MRR 0.569).
 
+## Extraction bench extended 7 -> 12 cases
+
+Added probed stable URLs: MDN Array.map (code fence preserved), MDN HTTP
+Status (404 entry retained; natively this page is headings/lists, not a
+table, so the earlier table expectation was wrong rather than an
+extraction bug), arXiv Attention abstract page, pkg.go.dev net/http
+(ListenAndServe present, code fences), Python tutorial Data Structures
+(code fences). Bench against candidate :4139 at final config: 12/12 pass.
+GitHub rust-lang/rust probed clean ad hoc (9,772 chars, sane title) but
+left out of the committed bench for bot-wall flakiness risk.
+
+
 
 
 
