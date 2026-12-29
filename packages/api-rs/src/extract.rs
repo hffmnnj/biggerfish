@@ -498,6 +498,11 @@ fn markdown_blocks(markdown: &str) -> Vec<String> {
         let is_table = trimmed.starts_with('|');
         let prev_table = current.last().map(|l| l.trim_start().starts_with('|')).unwrap_or(false);
         if is_table != prev_table && !current.is_empty() { flush(&mut current, &mut blocks); }
+        // Bound block size so one giant table/paragraph cannot exceed the
+        // whole selection budget and be dropped wholesale.
+        let current_chars: usize = current.iter().map(|l| l.chars().count() + 1).sum();
+        if is_table && current.len() >= 20 { flush(&mut current, &mut blocks); }
+        else if !is_table && current_chars > 6000 { flush(&mut current, &mut blocks); }
         current.push(line);
     }
     flush(&mut current, &mut blocks);
@@ -899,6 +904,15 @@ mod tests {
         assert!(out.starts_with("# Title"), "intro retained first");
         let small = select_markdown_blocks("# A\n\nhello world this is a small doc\n", "anything", "", 1500);
         assert_eq!(small, "# A\n\nhello world this is a small doc\n");
+    }
+    #[test]
+    fn select_markdown_blocks_keeps_deep_table_rows() {
+        let mut doc = String::from("# T\n\n| Lang | Paradigm |\n| --- | --- |\n");
+        for i in 0..60 { doc.push_str(&format!("| filler{i} | generic row {i} with some text |\n")); }
+        doc.push_str("| targetlang | functional typed zzneedle paradigm |\n");
+        let out = select_markdown_blocks(&doc, "zzneedle functional typed paradigm", "", 1200);
+        assert!(out.chars().count() <= 1200, "len {}", out.chars().count());
+        assert!(out.contains("zzneedle"), "deep table row retained: {out}");
     }
     #[test]
     fn cleans_boilerplate_and_rejects_bot_walls() {
