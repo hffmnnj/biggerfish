@@ -130,13 +130,7 @@ pub fn is_junk_text(text: &str) -> bool {
     let trimmed = text.trim();
     if trimmed.len() < 80 { return true; }
     let lower = trimmed.to_ascii_lowercase();
-    if RE_BOT.is_match(&lower) && trimmed.len() < 5000 { return true; }
-    if lower.contains("checking your browser") || lower.contains("enable javascript") || lower.contains("access denied") { return true; }
-    let lines: Vec<&str> = trimmed.lines().filter(|l| !l.trim().is_empty()).collect();
-    if lines.len() > 8 {
-        let short = lines.iter().filter(|l| l.trim().chars().count() < 45).count();
-        if short * 100 / lines.len() > 88 { return true; }
-    }
+    if RE_BOT.is_match(&lower) && trimmed.len() < 1000 { return true; }
     false
 }
 
@@ -166,6 +160,20 @@ pub fn clean_markdown(raw: &str, keep_links: bool) -> String {
     text = strip_frontmatter(&text);
     text = RE_SCRIPT.replace_all(&text, " ").into_owned();
     text = RE_STYLE.replace_all(&text, " ").into_owned();
+    // Protect fenced examples from HTML/Markdown cleanup, while removing script/style above.
+    let mut marker = "BIGGERFISHCODELINE".to_string();
+    while text.contains(&marker) { marker.push('X'); }
+    let mut code_lines = Vec::new();
+    let mut in_fence = false;
+    text = text.lines().map(|line| {
+        let fence = line.trim().starts_with("```");
+        if fence || in_fence {
+            let replacement = format!("{}{}END", marker, code_lines.len());
+            code_lines.push(line.to_string());
+            if fence { in_fence = !in_fence; }
+            replacement
+        } else { line.to_string() }
+    }).collect::<Vec<_>>().join("\n");
     text = RE_COMMENT.replace_all(&text, " ").into_owned();
     text = RE_IMAGE_MD.replace_all(&text, " ").into_owned();
     text = RE_BLOCKQUOTE_MARKER.replace_all(&text, "").into_owned();
@@ -186,18 +194,18 @@ pub fn clean_markdown(raw: &str, keep_links: bool) -> String {
         if t.chars().count() >= 12 && t.chars().count() < 160 { *counts.entry(t.to_string()).or_default() += 1; }
     }
     let mut out_lines: Vec<String> = Vec::new();
-    let fence = code_fence();
-    let mut in_code = false;
     for line in text.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with(&fence) { in_code = !in_code; continue; }
-        if in_code { continue; }
+        if let Some(index) = trimmed.strip_prefix(&marker).and_then(|s| s.strip_suffix("END")).and_then(|s| s.parse::<usize>().ok()) {
+            if let Some(original) = code_lines.get(index) { out_lines.push(original.clone()); continue; }
+        }
         if trimmed.is_empty() {
             if !out_lines.last().map(|l| l.is_empty()).unwrap_or(true) { out_lines.push(String::new()); }
             continue;
         }
         if RE_JUNK_LINE.is_match(trimmed) { continue; }
         if RE_REF_LINE.is_match(trimmed) { continue; }
+        if table_separator(trimmed) { out_lines.push(trimmed.to_string()); continue; }
         if trimmed.chars().all(|c| matches!(c, '|' | ':' | '-' | '=' | '+' | ' ' | '\t')) { continue; }
         let no_spaces: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
         if no_spaces.chars().all(|c| matches!(c, '|' | ':' | '-' | '=' | '+' | '*')) { continue; }
@@ -205,7 +213,7 @@ pub fn clean_markdown(raw: &str, keep_links: bool) -> String {
         let mut cleaned_line = RE_WS.replace_all(trimmed, " ").into_owned();
         if !keep_links { cleaned_line = strip_markdown_inline(&cleaned_line); }
         else { cleaned_line = RE_FOOTNOTE.replace_all(&cleaned_line, "").trim().to_string(); }
-        cleaned_line = cleaned_line.replace("| |", "|").trim().trim_matches('|').trim().to_string();
+        cleaned_line = cleaned_line.trim().to_string();
         if cleaned_line.is_empty() { continue; }
         out_lines.push(cleaned_line);
     }
@@ -213,6 +221,19 @@ pub fn clean_markdown(raw: &str, keep_links: bool) -> String {
     let result = out_lines.join("\n");
     if is_junk_text(&result) { return String::new(); }
     result
+}
+
+fn table_cells(line: &str) -> Vec<String> {
+    line.trim().trim_matches('|').split('|').map(|s| strip_markdown_inline(s).trim().to_string()).collect()
+}
+
+fn table_separator(line: &str) -> bool {
+    if !line.contains('|') { return false; }
+    let cells = table_cells(line);
+    cells.len() >= 2 && cells.iter().all(|c| {
+        let dashes = c.trim_matches(':');
+        dashes.len() >= 3 && dashes.chars().all(|ch| ch == '-')
+    })
 }
 
 fn heading_level_text(line: &str) -> Option<(usize, String)> {
@@ -228,7 +249,7 @@ fn too_short_chunk(text: &str) -> bool {
 fn push_chunks_from_block(block: &str, section: Option<&str>, max_chars: usize, seen: &mut HashSet<String>, out: &mut Vec<RawChunk>) {
     let text = normalize_ws(&strip_markdown_inline(block));
     if too_short_chunk(&text) { return; }
-    if RE_REF_LINE.is_match(&text) || RE_JUNK_LINE.is_match(&text) || RE_BOT.is_match(&text) { return; }
+    if RE_REF_LINE.is_match(&text) || RE_JUNK_LINE.is_match(&text) { return; }
     if text.chars().all(|c| matches!(c, '|' | ':' | '-' | '=' | ' ')) { return; }
     let mut pieces: Vec<String> = Vec::new();
     if text.chars().count() <= max_chars {
@@ -245,6 +266,11 @@ fn push_chunks_from_block(block: &str, section: Option<&str>, max_chars: usize, 
                 let mut part = String::new();
                 for word in words {
                     if part.chars().count() + word.chars().count() + 1 > max_chars && !part.is_empty() { pieces.push(std::mem::take(&mut part)); }
+                    if word.chars().count() > max_chars {
+                        let chars: Vec<char> = word.chars().collect();
+                        for slice in chars.chunks(max_chars) { pieces.push(slice.iter().collect()); }
+                        continue;
+                    }
                     if !part.is_empty() { part.push(' '); }
                     part.push_str(word);
                 }
@@ -262,7 +288,7 @@ fn push_chunks_from_block(block: &str, section: Option<&str>, max_chars: usize, 
     for piece in pieces {
         let piece = piece.trim().to_string();
         let key = piece.to_lowercase();
-        if too_short_chunk(&piece) || piece.chars().count() > max_chars * 2 || seen.contains(&key) { continue; }
+        if too_short_chunk(&piece) || piece.chars().count() > max_chars || seen.contains(&key) { continue; }
         seen.insert(key);
         out.push(RawChunk { text: piece, section: section.map(str::to_string), score: 0.0 });
     }
@@ -275,6 +301,9 @@ pub fn chunk_markdown(markdown: &str, max_chars: usize) -> Vec<RawChunk> {
     let mut headings: Vec<String> = Vec::new();
     let mut skip_section = false;
     let mut paragraph: Vec<String> = Vec::new();
+    let mut table_headers: Option<Vec<String>> = None;
+    let mut in_code = false;
+    let mut code = String::new();
     let current_section = |headings: &Vec<String>| -> Option<String> {
         if headings.is_empty() { None } else {
             let start = headings.len().saturating_sub(3);
@@ -282,8 +311,32 @@ pub fn chunk_markdown(markdown: &str, max_chars: usize) -> Vec<RawChunk> {
             if path.is_empty() { None } else { Some(path.join(" > ")) }
         }
     };
-    for raw_line in markdown.lines() {
+    let mut lines = markdown.lines().peekable();
+    while let Some(raw_line) = lines.next() {
         let line = raw_line.trim();
+        if line.starts_with("```") {
+            if !in_code && !paragraph.is_empty() && !skip_section {
+                let section = current_section(&headings);
+                push_chunks_from_block(&paragraph.join(" "), section.as_deref(), max_chars, &mut seen, &mut out);
+                paragraph.clear();
+            }
+            if in_code {
+                let section = current_section(&headings);
+                let chars: Vec<char> = code.chars().collect();
+                for part in chars.chunks(max_chars.saturating_sub(8)) {
+                    let text = format!("```\n{}\n```", part.iter().collect::<String>());
+                    if seen.insert(text.to_lowercase()) { out.push(RawChunk { text, section: section.clone(), score: 0.0 }); }
+                }
+                code.clear();
+            }
+            in_code = !in_code;
+            continue;
+        }
+        if in_code {
+            if !skip_section { code.push_str(raw_line); code.push('\n'); }
+            continue;
+        }
+        if !line.contains('|') { table_headers = None; }
         if line.is_empty() {
             if !paragraph.is_empty() && !skip_section {
                 let block = paragraph.join(" ");
@@ -307,17 +360,32 @@ pub fn chunk_markdown(markdown: &str, max_chars: usize) -> Vec<RawChunk> {
             continue;
         }
         if skip_section { continue; }
-        if line.starts_with('|') {
+        if line.contains('|') && lines.peek().map(|next| table_separator(next.trim())).unwrap_or(false) {
+            if !paragraph.is_empty() {
+                let section = current_section(&headings);
+                push_chunks_from_block(&paragraph.join(" "), section.as_deref(), max_chars, &mut seen, &mut out);
+                paragraph.clear();
+            }
+            table_headers = Some(table_cells(line));
+            lines.next();
+            continue;
+        }
+        if line.starts_with('|') || (table_headers.is_some() && line.contains('|')) {
             if !paragraph.is_empty() {
                 let block = paragraph.join(" ");
                 paragraph.clear();
                 let section = current_section(&headings);
                 push_chunks_from_block(&block, section.as_deref(), max_chars, &mut seen, &mut out);
             }
-            let cells: Vec<String> = line.trim_matches('|').split('|').map(|c| strip_markdown_inline(c).trim().to_string())
-                .filter(|c| !c.is_empty() && !c.chars().all(|ch| matches!(ch, '-' | ':' | '=' | ' '))).collect();
+            if table_separator(line) { continue; }
+            let cells = table_cells(line);
             if !cells.is_empty() {
-                let row = cells.join(" · ");
+                let row = cells.iter().enumerate().filter(|(_, c)| !c.is_empty()).map(|(i, cell)| {
+                    match table_headers.as_ref().and_then(|h| h.get(i)).filter(|h| !h.is_empty()) {
+                        Some(header) => format!("{}: {}", header.chars().take(48).collect::<String>(), cell),
+                        None => cell.clone(),
+                    }
+                }).collect::<Vec<_>>().join(" · ");
                 let section = current_section(&headings);
                 push_chunks_from_block(&row, section.as_deref(), max_chars, &mut seen, &mut out);
             }
@@ -453,16 +521,18 @@ pub fn select_passages(chunks: &mut Vec<RawChunk>, query: &str, purpose: &str, m
     let mut indexed: Vec<(usize, &RawChunk)> = chunks.iter().enumerate().collect();
     indexed.sort_by(|a, b| b.1.score.partial_cmp(&a.1.score).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
     let mut selected: Vec<Passage> = Vec::new();
-    let mut seen_sections: HashSet<String> = HashSet::new();
-    for (_, chunk) in &indexed {
+    let mut section_counts: HashMap<String, usize> = HashMap::new();
+    let mut selected_indices = HashSet::new();
+    for cap in [1, 3] {
+    for (index, chunk) in &indexed {
         if selected.len() >= max_n { break; }
+        if selected_indices.contains(index) { continue; }
         let text = chunk.text.trim().to_string();
         if text.is_empty() { continue; }
         let section_key = chunk.section.clone().unwrap_or_default();
-        if selected.len() >= 1 && !section_key.is_empty() && seen_sections.contains(&section_key) && chunks.len() > max_n {
-            continue;
-        }
-        seen_sections.insert(section_key);
+        if !section_key.is_empty() && section_counts.get(&section_key).copied().unwrap_or(0) >= cap { continue; }
+        *section_counts.entry(section_key).or_default() += 1;
+        selected_indices.insert(*index);
         selected.push(Passage {
             text,
             section: chunk.section.clone(),
@@ -471,6 +541,7 @@ pub fn select_passages(chunks: &mut Vec<RawChunk>, query: &str, purpose: &str, m
             score: Some((chunk.score * 1000.0).round() / 1000.0),
             d1_relevance: None,
         });
+    }
     }
     selected
 }
@@ -710,6 +781,32 @@ pub fn html_to_markdown(html: &str, base_url: Option<&str>, max_chars: usize) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_structured_short_lines_and_long_mentions_of_challenges() {
+        let rows = (0..40).map(|i| format!("Country {i}  tariff {}", i + 10)).collect::<Vec<_>>().join("\n");
+        assert!(!is_junk_text(&rows));
+        assert!(!clean_markdown(&rows, true).is_empty());
+        let article = format!("{}\nTroubleshooting: enable javascript, access denied, or 404 not found can indicate configuration problems.", "This documentation explains how to configure and maintain a reliable service. ".repeat(30));
+        assert!(!is_junk_text(&article));
+        assert!(!clean_markdown(&article, true).is_empty());
+        assert!(is_junk_text("Access denied. Please enable JavaScript and cookies before accessing this protected website."));
+    }
+
+    #[test]
+    fn preserves_code_and_table_context_in_bounded_passages() {
+        let raw = "# Rates\n\nCountry tariff schedule for international postal delivery and customs charges.\n\n| Country | Tariff |\n| --- | ---: |\n| Canada | 12 dollars |\n| France | 18 dollars |\n| Kenya | 25 dollars |\n\n# Example\n\n```rust\nlet tariff = calculate_rate(12);\nprintln!(\"{tariff}\");\n```\n";
+        let cleaned = clean_markdown(raw, true);
+        assert!(cleaned.contains("```rust\nlet tariff"));
+        assert!(cleaned.contains("| --- | ---: |"));
+        let mut chunks = chunk_markdown(&cleaned, 200);
+        assert!(chunks.iter().any(|c| c.text.contains("Country: Canada") && c.text.contains("Tariff: 12 dollars")));
+        assert!(chunks.iter().any(|c| c.text.contains("Country: France") && c.text.contains("Tariff: 18 dollars")));
+        assert!(chunks.iter().any(|c| c.text.contains("```\nlet tariff") && c.text.contains("println!")));
+        assert!(chunks.iter().all(|c| c.text.chars().count() <= 200));
+        let passages = select_passages(&mut chunks, "country tariff", "", 4, "page", None);
+        assert!(passages.iter().filter(|p| p.text.contains("Country:")).count() >= 2);
+    }
 
     #[test]
     fn cleans_boilerplate_and_rejects_bot_walls() {
