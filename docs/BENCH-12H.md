@@ -271,5 +271,17 @@ returned Hit@1 16/15 (MRR 0.667/0.646) vs 16/16 (0.667/0.667); Liquid
 dominates). Rejected; balanced enrichment budget stays 3800ms. Source
 reverted before commit, candidate :4139 rebuilt on final config.
 
+## README benchmarks refreshed (2026-12-28)
+
+README benchmark section now leads with the dated December 28
+final-config ladder (fast returned 12/0.569, balanced 16/0.667 in two
+identical replicates, thorough 14/0.625, deep 14/0.615; model cost
+$87us-$640us/search by profile) and the Ember-reader paired answer
+results (DSQA-20 +0.050, BrowseComp-12 +0.167, intervals include/touch
+zero). December 20 Luna runs retained, labelled historical. Fast
+replicates against live final config were identical (finalfast /
+finalfastb: Liquid 12, returned 12, MRR 0.569).
+
+
 
 

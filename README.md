@@ -31,7 +31,33 @@
 
 ![Benchmark results](docs/assets/benchmark.png)
 
-### Repeated paired holdout · same 32 questions · two independent runs
+### 2026-12-28 twelve-hour run · final configuration (rubric v5)
+
+Final configuration shipped December 28: rubric `biggerfish-rerank-v5`
+(relevance 0.25 / authority 0.75), enrichment of the top 8 pages, a 3.8s
+balanced enrichment deadline, and one planned query. Retrieval suite:
+24 predeclared known-target queries, Hit@1 for TinyFish-native, Liquid
+(D1.3), and final returned order.
+
+| Profile | TinyFish | Liquid | Returned Hit@1 / MRR | Wall p50 | Model $/search |
+| --- | ---: | ---: | --- | ---: | ---: |
+| fast | 6 | 12 | 12 / 0.569 (two identical replicates) | 2.8s | $0.000087 |
+| balanced | 6 | 12 | 16 / 0.667 (two identical replicates) | 4.9s | ~$0.00023 |
+| thorough | 6 | 12 | 14 / 0.625 | 7.6s | ~$0.00038 |
+| deep | 6 | 12 | 14 / 0.615 | 9.0s | ~$0.00064 |
+
+Balanced wall p50 fell from 10.46s (pre-run live binary) to ~4.9s.
+TinyFish Fetch was rate-limited during these runs, so enrichment fetched
+natively only; the mixed-source re-measurement is pending quota recovery.
+Paired answer benches with an Ember reader/judge (a different reader from
+the December 20 Luna runs below, so not directly comparable):
+DeepSearchQA holdout-20 item F1 0.787 TinyFish vs 0.837 BiggerFish balanced
+(+0.050, 95% CI [-0.11, +0.23]); BrowseComp-12 exact 6/12 vs 8/12
+(+0.167, CI [0.00, +0.42]). Intervals include or touch zero: no regression,
+point estimates positive. Full log with rejected probes:
+[docs/BENCH-12H.md](docs/BENCH-12H.md).
+
+### Repeated paired holdout · December 20, 2026 (historical) · same 32 questions · two independent runs
 
 Two complete paired runs on the same preselected 32 questions (20 DeepSearchQA, 12 BrowseComp), same GPT-5.6 Luna medium reader and judge, same budgets (3 searches, 10 results per search, 2 fetches, 6 turns), concurrency 4, a shared 5-second TinyFish start interval, bounded-redirect/PDF-aware common fetch, leakage filters on both arms, and zero search errors. The **final clean run** uses the shipped Rust source where `rerank=false` returns true native TinyFish order without planner, filtering, or enrichment. The **earlier Rust revision** is reported alongside it: reader variance on 12 BrowseComp items is large, so both runs and their two-run mean are shown instead of cherry-picking one.
 
@@ -71,7 +97,7 @@ The earlier **December 19, 2026** run compared more arms before the Rust rewrite
 
 ![Models and costs](docs/assets/costs.png)
 
-**Default: Meta Muse Ember 1.1 + Liquid D1.3.** The default path is fully benchmarked above. It is also cheap: in the final clean run, all model calls averaged about **$0.000348 per search** (D1.3 decisions $0.000136, Ember planner + refiner $0.000212). Unit prices below are from the OpenRouter catalog checked **December 20, 2026**; per-search estimates assume the observed Balanced token volume (**1,950 input + 245 output** for refiner + planner; **6,801 input** for decisions) and exclude TinyFish search/fetch billing and reader tokens. A different provider tokenizer changes token counts slightly. Only the default Ember + D1.3 path has a full paired holdout; model swaps are configuration options and should be re-evaluated on your workload.
+**Default: Meta Muse Ember 1.1 + Liquid D1.3.** The default path is fully benchmarked above. It is also cheap: in the December 28 final-config balanced runs, all model calls averaged about **$0.00023 per search** (D1.3 decisions $0.000126; Ember planner + refiner ~$0.00010); the December 20 clean run measured $0.000348 (D1.3 $0.000136, Ember $0.000212). Unit prices below are from the OpenRouter catalog checked **December 20, 2026**; per-search estimates assume the observed Balanced token volume (**1,950 input + 245 output** for refiner + planner; **6,801 input** for decisions) and exclude TinyFish search/fetch billing and reader tokens. A different provider tokenizer changes token counts slightly. Only the default Ember + D1.3 path has a full paired holdout; model swaps are configuration options and should be re-evaluated on your workload.
 
 ### AI refiner + planner options
 
