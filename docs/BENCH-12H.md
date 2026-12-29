@@ -123,6 +123,23 @@ TinyFish-arm task failures (scored zero by protocol), so ranking quality
 per se is tie-dominated. Enrichment served 310/548 pages, all native
 (TinyFetch Fetch still rate-limited), 22 llms.txt found.
 
+## Holdout answer bench combined (DSQA-20 + BrowseComp-12, Ember reader)
+
+| Component | TinyFish | BiggerFish balanced | Diff | Paired 95% CI |
+| --- | --- | --- | --- | --- |
+| DeepSearchQA F1 (20) | 0.8367->0.7867* | 0.8367 | +0.050 | [-0.11, +0.23] |
+| BrowseComp exact (12) | 6/12 | 8/12 | +0.167 | [0.00, +0.42] |
+
+*TinyFish DSQA F1 0.7867. BrowseComp: 2 wins, 0 losses, 10 ties; both arms
+3 failed tasks (reader failures scored zero). Exploratory conditional
+AA-style arithmetic (71.167 + (5.00+16.67)/3 = 78.39) is recorded only for
+continuity with prior reports: different reader (Ember vs historical Luna),
+small n, intervals include or touch zero per component. Directional only.
+
+TinyFish Fetch remained rate-limited through these runs (shared wallet
+quota consumed by today's benchmark volume); enrichment ran native-only
+with no failures and llms.txt direct probes still found 19-22 per run.
+
 ## Phase 2 (branch feat/12h-phase2-fixes, after PR #9 merge + live deploy)
 
 Live service :4137 redeployed at merge 1c68019 and verified (v4 rubric on
