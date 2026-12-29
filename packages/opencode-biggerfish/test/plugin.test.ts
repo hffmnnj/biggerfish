@@ -96,6 +96,75 @@ describe("plugin registration", () => {
     ]);
   });
 
+  test("tool schemas stay complete and descriptions stay compact", async () => {
+    const f = fakeContext();
+    await setup(f.ctx);
+    type SchemaNode = { description?: string; properties?: Record<string, SchemaNode>; required?: string[] };
+    const search = f.tools.find(tool => tool.name === "search")!;
+    const page = f.tools.find(tool => tool.name === "page_markdown")!;
+    const fetch = f.tools.find(tool => tool.name === "fetch_content")!;
+    const searchSchema = search.input as SchemaNode;
+    const pageSchema = page.input as SchemaNode;
+    const fetchSchema = fetch.input as SchemaNode;
+    expect(Object.keys(searchSchema.properties ?? {})).toEqual([
+      "query", "purpose", "location", "language", "include_domains", "exclude_domains", "domain_type",
+      "after_date", "before_date", "recency_minutes", "pub_year_min", "pub_year_max", "page",
+      "include_thumbnail", "fetch", "rerank", "profile", "reasoning", "context_chars", "followup",
+      "evidence", "answer", "verify_answer", "enrich",
+    ]);
+    expect(searchSchema.required).toEqual(["query"]);
+    expect(Object.keys(pageSchema.properties ?? {})).toEqual([
+      "url", "urls", "html", "query", "purpose", "include_llms_txt", "rate", "max_chars",
+    ]);
+    expect(Object.keys(fetchSchema.properties ?? {})).toEqual([
+      "urls", "purpose", "format", "links", "image_links", "iframe_links", "page_metadata", "ttl",
+      "per_url_timeout_ms", "if_none_match", "if_modified_since", "include_etag_and_last_modified",
+      "include_selectors", "exclude_selectors", "highlights",
+    ]);
+    expect(fetchSchema.required).toEqual(["urls"]);
+    const highlights = fetchSchema.properties!.highlights!;
+    expect(Object.keys(highlights.properties ?? {})).toEqual(["query", "max_passages", "max_total_characters"]);
+    expect(highlights.required).toEqual(["query"]);
+
+    const descriptions: { name: string; description: string }[] = [];
+    const collect = (schema: SchemaNode) => {
+      for (const [name, property] of Object.entries(schema.properties ?? {})) {
+        if (typeof property.description === "string" && property.description.trim()) {
+          descriptions.push({ name, description: property.description });
+        }
+        collect(property);
+      }
+    };
+    collect(searchSchema);
+    collect(pageSchema);
+    collect(fetchSchema);
+    expect(descriptions.length).toBeGreaterThan(35);
+    for (const { name, description } of descriptions) {
+      expect(description.length).toBeGreaterThan(0);
+      expect(description.trim().split(/\s+/).length).toBeLessThanOrEqual(12);
+      expect(name.length).toBeGreaterThan(0);
+    }
+
+    const namespace = f.namespaces[0]!;
+    for (const keyword of ["search", "page_markdown", "fetch_content", "TinyFish", "untrusted data"]) {
+      expect(namespace.description).toContain(keyword);
+    }
+    for (const keyword of ["purpose", "profile", "evidence", "answer", "verify_answer", "followup", "enrich", "compact page evidence", "untrusted data"]) {
+      expect(search.description).toContain(keyword);
+    }
+    for (const keyword of ["Markdown", "snippets", "HTML", "know the page", "untrusted data"]) {
+      expect(page.description).toContain(keyword);
+    }
+    for (const keyword of ["TinyFish fetch", "formats", "links", "metadata", "highlights", "quotas may fail", "page_markdown", "untrusted data"]) {
+      expect(fetch.description).toContain(keyword);
+    }
+    const injectable = JSON.stringify({
+      namespaces: f.namespaces,
+      tools: f.tools.map(tool => ({ name: tool.name, description: tool.description, input: tool.input, options: tool.options })),
+    });
+    expect(injectable.length).toBeLessThan(7500);
+  });
+
   test("rejects invalid plugin options before registering tools", async () => {
     const f = fakeContext({ apiUrl: "ftp://bad" });
     await expect(setup(f.ctx)).rejects.toThrow("apiUrl must use http or https");

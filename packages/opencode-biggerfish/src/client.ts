@@ -70,8 +70,8 @@ export interface ResultAttachment {
 
 export interface ResultLlms {
   url: string;
-  title: string;
-  passages: string[];
+  title?: string;
+  passages?: string[];
   d1_relevance?: number;
 }
 
