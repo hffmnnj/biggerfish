@@ -446,6 +446,31 @@ so attempt rates in answer workloads are expected to be low and an n=20
 A/B would be underpowered. No change made; facet-v1 abstention works
 as designed.
 
+## Planner gate: short-query Auto adopted (<= 8 words)
+
+Pool-coverage analysis first: 8 of 24 retrieval targets are absent from
+the TinyFish top-10 (the Hit@1 ceiling), and a direct probe showed none
+of the 8 appear on pages 2-3 either - pagination is a dead end.
+Planner-on (forced) retrieval collects then replicated identically
+twice: returned 18/0.771, Liquid 14/15, missing-from-pool 5 (vs 8 off,
+returned 15-16). The recovered targets were all short queries
+(4-5 words). A <= 6-word gate recovered the same 3 short cases
+(missing 6-7) but returned only 15/0.66-0.67. The shipped <= 8-word
+gate replicated twice at returned 16 (MRR 0.698-0.708), Liquid 13,
+missing 6, planned 19-20 queries. Answer-bench firing rates by
+threshold (113 searches): <= 6 words 2.7%, <= 8 words 13.3% pooled
+(DeepSearchQA 7%, BrowseComp 23%).
+
+The pre-registered adoption bar (returned >= 17 twice) was not met by
+the <= 8 gate; it ships on the replicated intermediate gain (identical
+16/16, +0.05 MRR and -2 missing vs off) at bounded answer-side firing,
+with guardrail re-runs: shipped-config DSQA/BrowseComp paired runs
+follow this change, and the gate is reverted if either diff drops
+materially below its planner-off baseline (+0.056 F1 / 0.000 exact).
+Unset `BIGGERFISH_QUERY_PLANNER` again means Auto with the short gate;
+`off`/`on` override. Cost: about +2s wall on short queries only.
+
+
 
 
 

@@ -35,11 +35,14 @@
 
 Final configuration shipped December 28: rubric `biggerfish-rerank-v5`
 (relevance 0.25 / authority 0.75), enrichment of the top 8 pages, a 3.8s
-balanced enrichment deadline, and the query planner off by default
-(December 28 paired A/Bs: planner-off beat planner-on by +0.113 F1 on
-DeepSearchQA-20 and +0.083 exact on BrowseComp-12, combined 6W/1L/25T,
-while saving ~$90us/search and ~1.5s/search; re-enable with
-`BIGGERFISH_QUERY_PLANNER=auto`). Retrieval suite:
+balanced enrichment deadline, and the query planner gated to short
+queries (8 words or fewer). December 28 paired A/Bs: planner-on hurt
+long answer questions (planner-off +0.113 F1 on DeepSearchQA-20) but
+recovered terse-query pool coverage (planner-on retrieval Hit@1 18 vs
+15-16 off; the shipped gate captures part of it: 16, missing targets
+6 vs 8), so Auto fires only for short queries — 13% of answer-bench
+searches (7% on DeepSearchQA). Override with
+`BIGGERFISH_QUERY_PLANNER=off|on`. Retrieval suite:
 24 predeclared known-target queries, Hit@1 for TinyFish-native, Liquid
 (D1.3), and final returned order.
 
@@ -151,7 +154,7 @@ BIGGERFISH_DECISION_MODEL=liquid/d1.3-20261210
 
 ![BiggerFish pipeline](docs/assets/architecture.png)
 
-1. **Retrieve + plan.** TinyFish returns the primary page. Complex queries can run a bounded AI planner in parallel (opt-in via `BIGGERFISH_QUERY_PLANNER=auto|on`; off by default since December 2026 paired A/Bs showed no benefit; up to two extra queries, merged round-robin with the primary top six reserved). `rerank=false` returns native TinyFish order with no planner, filters, or enrichment.
+1. **Retrieve + plan.** TinyFish returns the primary page. Short queries (8 words or fewer) can run a bounded AI planner in parallel (`BIGGERFISH_QUERY_PLANNER=auto` by default; `off|on` override; up to two extra queries, merged round-robin with the primary top six reserved). `rerank=false` returns native TinyFish order with no planner, filters, or enrichment.
 2. **Forge clean evidence.** Enrichment reads up to 10 pages through TinyFish Fetch and a public-IP-pinned native fallback, strips junk, chunks Markdown, discovers `llms.txt` on page routes and site roots, and extracts query-relevant passages.
 3. **Judge with Liquid D1.3.** Bundled relevance/authority questions (0–3 distributions) and passage questions are validated in code. Score is `0.25 × relevance + 0.75 × authority` (v5; see [ranking decisions](docs/DECISIONS.md)); best passage evidence replaces weak native snippets before ranking.
 4. **Refine optionally.** Any configured chat model receives bounded candidate JSON with rated `llms.txt` evidence and may adjust up to three candidate IDs, propose a follow-up, quote snippets, or write a short cited brief. It cannot add results or cite invisible text.
@@ -202,7 +205,7 @@ curl -s http://127.0.0.1:4137/health | jq '{runtime, version, ai, decision, enri
 open http://127.0.0.1:4137/ui 2>/dev/null || true
 ```
 
-Profiles: `fast` (Liquid only), `balanced` (default: enrichment + AI refiner; query planner opt-in), `thorough`, `deep`. Set `enrich=false` for link-only calls, `answer=true` for a cited brief, `evidence=true` for verified quotes, or `verify_answer=true` for a Liquid support check.
+Profiles: `fast` (Liquid only), `balanced` (default: enrichment + AI refiner; query planner for short queries), `thorough`, `deep`. Set `enrich=false` for link-only calls, `answer=true` for a cited brief, `evidence=true` for verified quotes, or `verify_answer=true` for a Liquid support check.
 
 ### 3. Run the checks
 
