@@ -491,6 +491,19 @@ planned 13/13. Pre-registered bar (>=17 both and missing <=5 both)
 not met; planned count halved and mean MRR trails (0.729 vs 0.771).
 Rejected; port edits discarded, shipped gate prompt unchanged.
 
+## Planner-gate answer guardrail (gate kept)
+
+Gate binary (timeout 2300) DSQA-20 + BC12 vs planner-off planfinal
+baselines, same Ember reader/judge: DSQA diff +0.053 (TF 0.790 /
+BF 0.843, 2W/1L/17T) vs baseline +0.056. BC diff -0.083
+(TF 7/12 / BF 6/12, 2W/3L/7T) vs baseline 0.000 (TF 6/12 / BF 6/12):
+BF absolute unchanged, the one-item swing is in the TinyFish arm;
+95% CI [-0.417, +0.250] includes zero. Not a material drop; gate kept.
+Pooled paired AA estimate over 4 runs (v4, final-auto, planfinal,
+gatefinal): DSQA +3.01 pts, BC +6.25 pts -> 74.3 (was 75.6 on 3 runs).
+TinyFetch still rate-limited at the 21:06 MST probe.
+
+
 
 
 
