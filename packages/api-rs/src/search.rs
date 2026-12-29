@@ -178,6 +178,12 @@ fn cleaned_fallback_query(query: &str) -> Option<String> {
     let out = out.trim().to_string();
     if out.chars().count() < 10 || out.to_lowercase() == query.trim().to_lowercase() { None } else { Some(out) }
 }
+fn planner_should_fire(word_count: usize, has_site_operator: bool, mode: PlannerMode) -> bool {
+    // Auto expands terse queries only: paired A/Bs showed planner-on hurt
+    // long answer questions but recovered short-query pool coverage.
+    mode == PlannerMode::On || (mode == PlannerMode::Auto && word_count <= 8 && !has_site_operator)
+}
+
 pub async fn handle_search(state: &AppState, input: SearchInput) -> Result<Value, ApiError> {
     if input.verify_answer == Some(true) && input.answer != Some(true) {
         return Err(ApiError::invalid("invalid_request", "verify_answer requires answer=true"));
@@ -195,16 +201,17 @@ pub async fn handle_search(state: &AppState, input: SearchInput) -> Result<Value
     };
     let word_count = input.query.split_whitespace().count();
     let has_site_operator = input.query.to_ascii_lowercase().contains("site:");
-    let complex_query = word_count >= 8 || input.query.chars().count() >= 100 || input.query.contains('"');
+    let short_query = word_count <= 8;
     let native_request = !input.rerank;
     let enhanced_enabled = !native_request && config.rerank_enabled;
-    let plan_requested = enhanced_enabled && (config.planner_mode == PlannerMode::On || (config.planner_mode == PlannerMode::Auto && complex_query && !has_site_operator));
+    let plan_requested = enhanced_enabled && planner_should_fire(word_count, has_site_operator, config.planner_mode);
     let planner_available = config.ai_enabled && state.ai.planner_available();
     let planner_enabled = plan_requested && planner_available;
     let planner_skip_reason = if native_request { "disabled_by_request" }
         else if !config.rerank_enabled { "disabled_by_server" }
         else if !config.ai_enabled || config.planner_mode == PlannerMode::Off { "disabled" }
         else if config.planner_mode == PlannerMode::Auto && has_site_operator { "site_query" }
+        else if config.planner_mode == PlannerMode::Auto && !short_query { "long_query" }
         else if !plan_requested { "not_complex" }
         else if !planner_available { "model_missing" }
         else { "requested" };
@@ -722,6 +729,15 @@ mod tests {
         assert_eq!(spam, 2);
     }
 
+    #[test]
+    fn planner_gate_fires_for_short_queries_in_auto_only() {
+        assert!(planner_should_fire(4, false, PlannerMode::Auto));
+        assert!(planner_should_fire(8, false, PlannerMode::Auto));
+        assert!(!planner_should_fire(9, false, PlannerMode::Auto));
+        assert!(!planner_should_fire(4, true, PlannerMode::Auto));
+        assert!(planner_should_fire(20, false, PlannerMode::On));
+        assert!(!planner_should_fire(2, false, PlannerMode::Off));
+    }
     #[test]
     fn merge_reserves_primary_and_adds_planned_results() {
         let primary: Vec<SearchResult> = (0..10).map(|i| result(&format!("https://primary.example/{i}"))).collect();
