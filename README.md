@@ -120,7 +120,7 @@ BIGGERFISH_DECISION_MODEL=liquid/d1.3-20261210
 
 1. **Retrieve + plan.** TinyFish returns the primary page. Complex queries can run a bounded AI planner in parallel (up to two extra queries, merged round-robin with the primary top six reserved). `rerank=false` returns native TinyFish order with no planner, filters, or enrichment.
 2. **Forge clean evidence.** Enrichment reads up to 10 pages through TinyFish Fetch and a public-IP-pinned native fallback, strips junk, chunks Markdown, discovers `llms.txt` on page routes and site roots, and extracts query-relevant passages.
-3. **Judge with Liquid D1.3.** Bundled relevance/authority questions (0–3 distributions) and passage questions are validated in code. Score is `0.25 × relevance + 0.75 × authority` (v4 weights; see [ranking decisions](docs/DECISIONS.md)); best passage evidence replaces weak native snippets before ranking.
+3. **Judge with Liquid D1.3.** Bundled relevance/authority questions (0–3 distributions) and passage questions are validated in code. Score is `0.25 × relevance + 0.75 × authority` (v5; see [ranking decisions](docs/DECISIONS.md)); best passage evidence replaces weak native snippets before ranking.
 4. **Refine optionally.** Any configured chat model receives bounded candidate JSON with rated `llms.txt` evidence and may adjust up to three candidate IDs, propose a follow-up, quote snippets, or write a short cited brief. It cannot add results or cite invisible text.
 5. **Deliver.** Results carry `passages`, `attachment.markdown`, `llms_txt`, and a top-level `attachments` array. `POST /v1/extract` exposes the page forge directly. See [API docs](packages/api-rs/README.md) and [ranking decisions](docs/DECISIONS.md).
 

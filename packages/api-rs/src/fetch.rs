@@ -53,9 +53,11 @@ pub fn extracted_from_tinyfetch(raw: &FetchedRaw, query: &str, purpose: &str, ma
     if raw.text.trim().is_empty() { return None; }
     let cleaned = clean_markdown(&raw.text, true);
     if cleaned.is_empty() { return None; }
-    let title = raw.title.clone().filter(|s| !s.trim().is_empty())
-        .or_else(|| cleaned.lines().find_map(|line| line.strip_prefix("# ").map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)))
-        .unwrap_or_default();
+    let cleaned_title = pdf_title(&cleaned);
+    let meta_title = raw.title.clone().filter(|s| !s.trim().is_empty());
+    let title = if cleaned_title.is_empty() { meta_title.unwrap_or_default() }
+        else if meta_title.as_ref().map(|m| m.contains("=>") || m.chars().filter(|c| !c.is_alphanumeric() && !c.is_whitespace()).count() > 4).unwrap_or(false) { cleaned_title }
+        else { meta_title.unwrap_or(cleaned_title) };
     let mut chunks = chunk_markdown(&cleaned, 620);
     if chunks.is_empty() { return None; }
     let passages = select_passages(&mut chunks, query, purpose, 4, "page", Some(&raw.input_url));
@@ -296,9 +298,21 @@ pub async fn fetch_native_page(url: &str, query: &str, purpose: &str, max_chars:
 }
 
 fn pdf_title(cleaned: &str) -> String {
-    cleaned.lines().find_map(|l| l.strip_prefix("# ").map(str::trim).filter(|s| !s.is_empty()))
-        .or_else(|| cleaned.lines().map(str::trim).find(|s| s.chars().any(char::is_alphabetic)))
-        .unwrap_or("").chars().take(200).collect()
+    if let Some(heading) = cleaned.lines().find_map(|l| l.strip_prefix("# ").map(str::trim).filter(|s| !s.is_empty() && !s.contains("=>") && s.chars().filter(|c| c.is_alphabetic()).count() * 2 >= s.chars().count())) {
+        return heading.chars().take(200).collect();
+    }
+    // Best early line: several words, mostly alphabetic, not a field label.
+    let mut best: Option<(i32, String)> = None;
+    for (idx, raw) in cleaned.lines().map(str::trim).filter(|l| !l.is_empty()).take(25).enumerate() {
+        let words = raw.split_whitespace().count();
+        if !(3..=14).contains(&words) || raw.chars().count() > 110 || raw.ends_with(':') { continue; }
+        let alpha = raw.chars().filter(|c| c.is_alphabetic()).count();
+        if alpha * 2 < raw.chars().count() { continue; }
+        let score = words as i32 - idx as i32 / 6;
+        if best.as_ref().map(|(s, _)| score > *s).unwrap_or(true) { best = Some((score, raw.to_string())); }
+    }
+    if let Some((_, line)) = best { return line.chars().take(200).collect(); }
+    cleaned.lines().map(str::trim).find(|s| s.chars().any(char::is_alphabetic)).unwrap_or("").chars().take(200).collect()
 }
 
 fn retry_llms_failure(error: &str) -> bool {
@@ -353,6 +367,7 @@ mod reliability_tests {
         assert_eq!(PDF_MAX_BYTES, 40 * 1024 * 1024);
         assert_eq!(pdf_title("\n2024 Annual Financial Report\nMore content"), "2024 Annual Financial Report");
         assert_eq!(pdf_title("first line\n# Actual title"), "Actual title");
+        assert_eq!(pdf_title("Stream:\nRFC:\nInternet Engineering Task Force (IETF)\n9110\nJune 2022\nR. Fielding, Ed."), "Internet Engineering Task Force (IETF)");
         let mut pdf = Vec::new();
         assert!(append_body_chunk(&mut pdf, b"1234", 4, true).unwrap());
         assert_eq!(append_body_chunk(&mut pdf, b"5", 4, true), Err("pdf_too_large".into()));

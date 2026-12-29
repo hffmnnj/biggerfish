@@ -1,6 +1,6 @@
 # BiggerFish ranking decisions and truth table
 
-Status: Rust API 0.4.0 (`biggerfish-rerank-v4`), 2026-12-28 (weights retuned; see Gate below). The standalone service lives in `packages/api-rs` (Axum + Tokio + Reqwest). It keeps TinyFish as retrieval and fetch infrastructure, Liquid D1.3 for structured decisions, and any OpenAI- or Anthropic-compatible chat model for optional refinement and query planning. The decision model never writes prose or code.
+Status: Rust API 0.4.0 (`biggerfish-rerank-v5`), 2026-12-28 (v4 weights; criteria wording compressed in v5, see below). The standalone service lives in `packages/api-rs` (Axum + Tokio + Reqwest). It keeps TinyFish as retrieval and fetch infrastructure, Liquid D1.3 for structured decisions, and any OpenAI- or Anthropic-compatible chat model for optional refinement and query planning. The decision model never writes prose or code.
 
 ## What changes
 
@@ -47,6 +47,11 @@ answer-intent cases were flat across 0.15-0.70. Authority-heavier weighting
 promotes canonical primary sources that relevance scoring under-ranks.
 w=0 (authority only) scored marginally higher still but was rejected as
 overfit to canonical-target cases.
+
+Criteria wording compressed in v5 (2026-12-28): a paired probe over the
+same 24 candidate sets showed score correlation 0.997 and mean |delta|
+0.032 between wordings, with Hit@1 13 vs 12 and payload chars -10.5%.
+Live validation on the fast profile followed before adoption.
 ```
 
 Constants live in `packages/api-rs/src/config.rs`. Sort descending by `combined`; ties preserve merged TinyFish order. Ranking is always applied to the returned candidate set (no threshold gate for dropping results). Passage scores sort visible evidence within each result and build the Markdown attachment; unrated passages fall back to lexical scores.
