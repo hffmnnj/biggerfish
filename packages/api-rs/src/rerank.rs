@@ -6,16 +6,16 @@ use crate::config::{AUTHORITY_WEIGHT, MAX_RERANK_RESULTS, RELEVANCE_WEIGHT, RERA
 use crate::tinyfish::SearchResult;
 
 pub const RELEVANCE_LEVELS: [&str; 4] = [
-    "Off-topic: does not address the query or intent at all.",
-    "Tangential: mentions the topic or shares keywords but would not help answer the query or intent.",
-    "Partial: relevant background, covers part of the query, or is a generic directory, listicle, or aggregator with limited depth.",
-    "Direct: clearly answers the query and intent with substantive, specific information.",
+    "Off-topic: does not address the query or intent.",
+    "Tangential: keyword/topic mention only; would not help answer.",
+    "Partial: relevant background or part of the query; generic, directory, listicle, or aggregator with limited depth.",
+    "Direct: substantively answers the query and intent.",
 ];
 pub const AUTHORITY_LEVELS: [&str; 4] = [
-    "Unreliable or user-generated: social post, forum reply, content farm, SEO doorway, or page with no credible authorship or editorial review.",
-    "Low authority: generic aggregator, listicle, marketing page, or anonymous blog with weak sourcing.",
-    "Established: reputable publication, expert blog, community Q&A with sourced answers, or well-known secondary reference.",
-    "Canonical primary source: official documentation, first-party announcement or repository, standards body, or original research or primary data.",
+    "Unreliable/user-generated: social post, forum, content farm, SEO doorway, no credible authorship.",
+    "Low authority: aggregator, listicle, marketing page, anonymous weak blog.",
+    "Established: reputable publication, expert blog, sourced community Q&A, known secondary reference.",
+    "Canonical primary: official docs, first-party announcement/repo, standards body, original research/data.",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
