@@ -105,6 +105,60 @@ balanced/thorough/deep since D1.3 inputs are the same):
 Run-to-run noise is roughly +/-1-2 Hit@1 cases; balanced remains the
 default sweet spot. Deep's edge is within noise at 2.5x the AI cost.
 
+## Holdout-20 answer bench (DeepSearchQA holdout, Ember reader/judge)
+
+Current code (all phase-1 slices + v4 weights + clip trim), 20 questions,
+same protocol as dev run. Paired per-question bootstrap (seed 20261219,
+10,000 resamples) computed from arm judgments:
+
+| Arm | Item F1 | Failed | Search p50 |
+| --- | --- | --- | --- |
+| TinyFish native | 0.7867 | 3 | 1.25s |
+| BiggerFish balanced | 0.8367 | 1 | 9.32s |
+
+Mean paired diff +0.050 (3 wins, 2 losses, 15 ties), 95% CI [-0.11, +0.23],
+P(diff>0)=0.68. Interval includes zero: no regression vs native, point
+estimate positive, consistent with prior cohorts. Two of the wins are
+TinyFish-arm task failures (scored zero by protocol), so ranking quality
+per se is tie-dominated. Enrichment served 310/548 pages, all native
+(TinyFetch Fetch still rate-limited), 22 llms.txt found.
+
+## Holdout answer bench combined (DSQA-20 + BrowseComp-12, Ember reader)
+
+| Component | TinyFish | BiggerFish balanced | Diff | Paired 95% CI |
+| --- | --- | --- | --- | --- |
+| DeepSearchQA F1 (20) | 0.7867 | 0.8367 | +0.050 | [-0.11, +0.23] |
+| BrowseComp exact (12) | 6/12 | 8/12 | +0.167 | [0.00, +0.42] |
+
+BrowseComp: 2 wins, 0 losses, 10 ties; both arms
+3 failed tasks (reader failures scored zero). Exploratory conditional
+AA-style arithmetic (71.167 + (5.00+16.67)/3 = 78.39) is recorded only for
+continuity with prior reports: different reader (Ember vs historical Luna),
+small n, intervals include or touch zero per component. Directional only.
+
+TinyFish Fetch remained rate-limited through these runs (shared wallet
+quota consumed by today's benchmark volume); enrichment ran native-only
+with no failures and llms.txt direct probes still found 19-22 per run.
+
+## Phase 2 (branch feat/12h-phase2-fixes, after PR #9 merge + live deploy)
+
+Live service :4137 redeployed at merge 1c68019 and verified (v4 rubric on
+/health, Arc docs rank #1 fast, extraction smoke OK).
+
+- H. Short-real-page junk fix + served-URL error filtering (f6ef83f):
+  sub-80-char pages with real alphabetic prose no longer extract to empty;
+  per-source errors dropped for URLs another source served.
+- T. Tabular chunking (266ae5b): CSV/TSV rows become per-row chunks with
+  header context. OWID Brazil-2020 probe: top passage is now exactly the
+  target row; chunks 25 -> 113.
+- Decision-state trim (title 300->220, snippet 700->520): balanced decision
+  input ~6965 -> 6835 tokens/search, Liquid metrics unchanged within noise.
+- Functional QA: answer=true produced cited Ready briefs with verbatim
+  quotes; verify_answer gate downgraded an unsupported draft to abstain;
+  evidence=true returned verified quotes; followup correctly skipped on
+  sufficient evidence; /ui CSP headers present; MCP initialize/tools/list/
+  health smoke passes via bin/biggerfish-mcp.js.
+
 ## G. Richer-page preference in search enrichment
 
 Search enrichment previously preferred TinyFetch pages over native ones even

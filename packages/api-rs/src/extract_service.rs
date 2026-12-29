@@ -132,6 +132,11 @@ pub async fn handle_extract(state: &AppState, input: ExtractInput) -> Result<Val
             pages_by_url.insert(url.clone(), n.clone());
         }
     }
+    // Drop per-source errors for URLs that another source served.
+    errors.retain(|e| match e.get("url").and_then(|v| v.as_str()) {
+        Some(u) => !pages_by_url.contains_key(u),
+        None => false,
+    });
     for url in &urls {
         if !pages_by_url.contains_key(url) && !errors.iter().any(|e| e.get("url").and_then(|v| v.as_str()) == Some(url.as_str())) {
             errors.push(json!({ "url": url, "error": "fetch_failed" }));

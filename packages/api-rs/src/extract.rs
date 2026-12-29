@@ -128,9 +128,15 @@ pub fn normalize_ws(text: &str) -> String {
 
 pub fn is_junk_text(text: &str) -> bool {
     let trimmed = text.trim();
-    if trimmed.len() < 80 { return true; }
+    if trimmed.is_empty() { return true; }
     let lower = trimmed.to_ascii_lowercase();
     if RE_BOT.is_match(&lower) && trimmed.len() < 1000 { return true; }
+    if trimmed.len() < 80 {
+        // Tiny pages are junk only when they cannot be real prose (parked
+        // domains, counters, lone labels). Short-but-real pages such as
+        // example.com carry a full alphabetic sentence and must survive.
+        return trimmed.chars().filter(|c| c.is_alphabetic()).count() < 20;
+    }
     false
 }
 
@@ -236,6 +242,30 @@ fn table_separator(line: &str) -> bool {
     })
 }
 
+/// Detect a CSV/TSV data line: 3+ short fields, so prose sentences with
+/// commas are not mistaken for rows.
+fn tabular_cells(line: &str) -> Option<Vec<String>> {
+    let delim = if line.matches('\t').count() >= 2 { '\t' }
+        else if line.matches(',').count() >= 2 { ',' }
+        else { return None; };
+    if line.chars().count() > 320 { return None; }
+    let cells: Vec<String> = line.split(delim).map(|c| strip_markdown_inline(c).trim().to_string()).collect();
+    if cells.len() < 3 || cells.len() > 16 { return None; }
+    if cells.iter().any(|c| c.split_whitespace().count() > 4 || c.chars().count() > 48) { return None; }
+    if cells.iter().filter(|c| !c.is_empty()).count() < 3 { return None; }
+    Some(cells)
+}
+
+fn looks_like_header(cells: &[String]) -> bool {
+    let mut alpha = 0usize;
+    let mut numeric = 0usize;
+    for c in cells {
+        if c.chars().any(|ch| ch.is_alphabetic()) { alpha += 1; }
+        if !c.is_empty() && c.chars().any(|ch| ch.is_ascii_digit()) && c.chars().all(|ch| ch.is_ascii_digit() || matches!(ch, '.' | '-' | '+' | 'e' | 'E' | ',')) { numeric += 1; }
+    }
+    alpha >= 1 && numeric < alpha
+}
+
 fn heading_level_text(line: &str) -> Option<(usize, String)> {
     let caps = RE_MD_HEADING.captures(line)?;
     Some((caps[1].len(), strip_markdown_inline(&caps[2]).trim().to_string()))
@@ -302,6 +332,7 @@ pub fn chunk_markdown(markdown: &str, max_chars: usize) -> Vec<RawChunk> {
     let mut skip_section = false;
     let mut paragraph: Vec<String> = Vec::new();
     let mut table_headers: Option<Vec<String>> = None;
+    let mut csv_header: Option<Vec<String>> = None;
     let mut in_code = false;
     let mut code = String::new();
     let current_section = |headings: &Vec<String>| -> Option<String> {
@@ -337,6 +368,7 @@ pub fn chunk_markdown(markdown: &str, max_chars: usize) -> Vec<RawChunk> {
             continue;
         }
         if !line.contains('|') { table_headers = None; }
+        if !line.is_empty() && tabular_cells(line).is_none() { csv_header = None; }
         if line.is_empty() {
             if !paragraph.is_empty() && !skip_section {
                 let block = paragraph.join(" ");
@@ -387,6 +419,28 @@ pub fn chunk_markdown(markdown: &str, max_chars: usize) -> Vec<RawChunk> {
                     }
                 }).collect::<Vec<_>>().join(" · ");
                 let section = current_section(&headings);
+                push_chunks_from_block(&row, section.as_deref(), max_chars, &mut seen, &mut out);
+            }
+            continue;
+        }
+        if let Some(cells) = tabular_cells(line) {
+            if !paragraph.is_empty() {
+                let block = paragraph.join(" ");
+                paragraph.clear();
+                let section = current_section(&headings);
+                push_chunks_from_block(&block, section.as_deref(), max_chars, &mut seen, &mut out);
+            }
+            let section = current_section(&headings);
+            if csv_header.is_none() && looks_like_header(&cells) {
+                csv_header = Some(cells.clone());
+                push_chunks_from_block(&cells.join(" · "), section.as_deref(), max_chars, &mut seen, &mut out);
+            } else {
+                let row = cells.iter().enumerate().filter(|(_, c)| !c.is_empty()).map(|(i, cell)| {
+                    match csv_header.as_ref().and_then(|h| h.get(i)).filter(|h| !h.is_empty()) {
+                        Some(header) => format!("{}: {}", header.chars().take(48).collect::<String>(), cell),
+                        None => cell.clone(),
+                    }
+                }).collect::<Vec<_>>().join(" · ");
                 push_chunks_from_block(&row, section.as_deref(), max_chars, &mut seen, &mut out);
             }
             continue;
@@ -960,6 +1014,28 @@ mod tests {
         assert!(is_junk_text("Checking your browser before accessing pmc.ncbi.nlm.nih.gov ... Enable JavaScript and cookies to continue."));
     }
 
+    #[test]
+    fn junk_text_keeps_short_real_pages() {
+        assert!(!is_junk_text("Example Domain: this domain is for documentation examples."));
+        assert!(is_junk_text("Home | Login"));
+        assert!(is_junk_text("404"));
+        assert!(is_junk_text(""));
+        assert!(is_junk_text("Checking your browser ... Enable JavaScript to continue."));
+        // Short real pages flow through clean_markdown instead of vanishing.
+        let cleaned = clean_markdown("Example Domain\n\nThis domain is for use in illustrative examples in documents.", true);
+        assert!(cleaned.contains("illustrative examples"), "cleaned: {cleaned}");
+    }
+    #[test]
+    fn chunks_tabular_rows_with_header_context() {
+        let csv = "Entity,Code,Year,Population\nBrazil,BRA,2020,208660845\nBrazil,BRA,2021,209550291\nCanada,CAN,2020,38000000\nA normal sentence, with commas, in prose here.";
+        let mut chunks = chunk_markdown(csv, 400);
+        let texts: Vec<&str> = chunks.iter().map(|c| c.text.as_str()).collect();
+        assert!(texts.iter().any(|t| t.contains("Entity") && t.contains("Population")), "header chunk: {texts:?}");
+        assert!(texts.iter().any(|t| t.contains("Population: 208660845") && t.contains("Year: 2020")), "row chunk: {texts:?}");
+        assert!(texts.iter().any(|t| t.contains("normal sentence")), "prose preserved: {texts:?}");
+        let passages = select_passages(&mut chunks, "Brazil population 2020", "", 2, "page", Some("https://example.com/data.csv"));
+        assert!(passages.iter().any(|p| p.text.contains("208660845")), "passages: {passages:?}");
+    }
     #[test]
     fn chunks_sections_skip_references_and_rank_query_passages() {
         let md = "# History\n\nAbia Warriors were founded in Umuahia in 1993 and play in the Nigerian league.\n\n## 2015-16 season\n\nThe team finished with 12 wins, 8 draws and 8 losses and won their last match in October.\n\n## References\n\nRetrieved from https://example.com/references.\n";
