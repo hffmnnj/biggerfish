@@ -22,6 +22,7 @@ const CASES: Case[] = [
   { id: "arxiv-attention", url: "https://arxiv.org/abs/1706.03762", query: "Attention is all you need transformer model abstract", expect: { min_md: 3000, must_contain: ["Attention"] } },
   { id: "pkg-go-http", url: "https://pkg.go.dev/net/http", query: "net/http Server ListenAndServe package documentation", expect: { code: true, min_md: 3000, must_contain: ["ListenAndServe"] } },
   { id: "python-tutorial-datastructures", url: "https://docs.python.org/3/tutorial/datastructures.html", query: "Python lists mutable sequence data structures tutorial", expect: { code: true, min_md: 3000, must_contain: ["Data Structures"] } },
+  { id: "todomvc-react-csr", url: "https://todomvc.com/examples/react/dist/", query: "TodoMVC React todos application what needs to be done", expect: { min_md: 200, must_contain: ["Double-click to edit a todo"] } },
   { id: "example-tiny", url: "https://example.com/", query: "example domain", expect: { empty_ok: true } },
 ];
 const JUNK = /(cookie|subscribe|sign up for|newsletter|all rights reserved|terms of use|privacy policy|we use cookies)/i;

@@ -117,7 +117,11 @@ pub async fn handle_extract(state: &AppState, input: ExtractInput) -> Result<Val
     let native_future = futures_util::future::join_all(urls.iter().map(|u| fetch_native_page(u, query, purpose, input.max_chars, 9000)));
     let (tiny_result, native_results) = tokio::join!(tiny_future, native_future);
     let (tiny_pages, mut errors) = tiny_result;
-    let native_pages: HashMap<String, ExtractedPage> = native_results.into_iter().zip(urls.iter()).filter_map(|(r, u)| r.ok().map(|p| (u.clone(), p))).collect();
+    let mut native_pages: HashMap<String, ExtractedPage> = HashMap::new();
+    let mut native_errors: HashMap<String, String> = HashMap::new();
+    for (r, u) in native_results.into_iter().zip(urls.iter()) {
+        match r { Ok(p) => { native_pages.insert(u.clone(), p); } Err(e) => { native_errors.insert(u.clone(), e); } }
+    }
     for url in &urls {
         let tiny = tiny_pages.get(url);
         let native = native_pages.get(url);
@@ -139,7 +143,8 @@ pub async fn handle_extract(state: &AppState, input: ExtractInput) -> Result<Val
     });
     for url in &urls {
         if !pages_by_url.contains_key(url) && !errors.iter().any(|e| e.get("url").and_then(|v| v.as_str()) == Some(url.as_str())) {
-            errors.push(json!({ "url": url, "error": "fetch_failed" }));
+            let native_error = native_errors.get(url.as_str()).cloned().unwrap_or_else(|| "fetch_failed".to_string());
+            errors.push(json!({ "url": url, "error": native_error }));
         }
     }
     if input.include_llms_txt {
@@ -152,7 +157,7 @@ pub async fn handle_extract(state: &AppState, input: ExtractInput) -> Result<Val
             for candidate in candidates.iter().take(3) {
                 if let Ok(response) = crate::fetch::safe_get(candidate, 2200, 256 * 1024).await {
                     if response.status >= 400 { continue; }
-                    let text = String::from_utf8_lossy(&response.body).to_string();
+                    let text = crate::fetch::decode_html_bytes(&response.body, response.charset.as_deref());
                     if let Some(doc) = crate::extract::parse_llms_txt(&text, candidate, query, purpose, 12000) { llms_docs.push(doc); }
                 }
             }
