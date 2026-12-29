@@ -108,7 +108,7 @@ static RE_CLEAN_STOP: LazyLock<HashSet<&'static str>> = LazyLock::new(|| "a an t
 
 fn leak_text(text: &str) -> bool { RE_LEAK.is_match(text) }
 
-fn is_leak_result(result: &SearchResult) -> bool {
+pub(crate) fn is_leak_result(result: &SearchResult) -> bool {
     if leak_text(&result.url) || leak_text(&result.title) { return true; }
     if let Some(snippet) = &result.snippet { if leak_text(snippet) { return true; } }
     false
@@ -116,7 +116,7 @@ fn is_leak_result(result: &SearchResult) -> bool {
 
 static RE_SPAM_RESULT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:^https?://(?:www\.)?wordplays\.com/|facebook\.com/fb-answers|instagram\.com/popular/|linkedin\.com/jobs/|etsy\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?market/|pinterest\.[a-z.]+/search|allaboutjazz\.com/photos/|lespac\.com/|amazon\.[a-z.]+/s\?|ebay\.[a-z.]+/sch/|youtube\.com/results\?search_query=|google\.[a-z.]+/search\?|bing\.com/search\?|duckduckgo\.com/html|reddit\.com/search/|quora\.com/search|tiktok\.com/search|x\.com/search|twitter\.com/search|[?&](?:q|query)=[^&#]{12,})").unwrap());
 
-fn is_spam_result(result: &SearchResult) -> bool {
+pub(crate) fn is_spam_result(result: &SearchResult) -> bool {
     if RE_SPAM_RESULT.is_match(&result.url) { return true; }
     let title = result.title.to_ascii_lowercase();
     if title.starts_with("crossword solver") || title.ends_with(" - facebook") && result.url.contains("fb-answers") { return true; }
