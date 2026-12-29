@@ -578,6 +578,20 @@ resets 00:00 UTC = 17:00 MST): the mixed-source `recov`
 re-measurement cannot run before the 05:11 MST wrap and is
 deferred; enrichment uses native fetch meanwhile.
 
+## Semaphore permits for AI concurrency slots (adopted)
+
+AtomicUsize counters in AiClient (refiner + planner),
+FollowupOptions, and AnswerChecker replaced with
+`tokio::sync::Semaphore` `try_acquire_owned` permits. The old
+check-then-increment pattern both raced past the cap and leaked
+a slot permanently when a request future was cancelled between
+increment and decrement (eventual false `busy` receipts).
+Permits release on drop, including cancellation; regression test
+`cancelled_suggest_returns_its_slot` aborts an in-flight refiner
+call against a hanging mock server and asserts the slot returns.
+Cargo 46/46.
+
+
 
 
 

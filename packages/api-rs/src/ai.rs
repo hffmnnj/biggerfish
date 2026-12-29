@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use tokio::sync::Semaphore;
 use std::sync::Arc;
 use std::time::Duration;
 use serde::{Deserialize, Serialize};
@@ -246,6 +246,61 @@ mod refiner_evidence_tests {
         assert!(prompt.len() <= 3700, "prompt exceeds context budget: {}", prompt.len());
     }
 }
+#[cfg(test)]
+mod semaphore_tests {
+    use super::*;
+    use tokio::io::AsyncWriteExt;
+
+    #[tokio::test]
+    async fn cancelled_suggest_returns_its_slot() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                match listener.accept().await {
+                    Ok((mut socket, _)) => {
+                        tokio::spawn(async move {
+                            tokio::time::sleep(Duration::from_secs(30)).await;
+                            let _ = socket.shutdown().await;
+                        });
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        let client = AiClient {
+            client: reqwest::Client::builder().no_proxy().build().unwrap(),
+            active: Arc::new(Semaphore::new(MAX_CONCURRENT)),
+            protocol: AiProtocol::OpenAiCompatible,
+            base_url: format!("http://{addr}"),
+            model: Some("test-model".into()),
+            api_key: Some("test-key".into()),
+            reasoning_style: AiReasoningStyle::None,
+            provider_only: None,
+            max_tokens_field: "max_tokens".into(),
+            pricing: ModelPricing::default(),
+        };
+        let settings = AiSettings { reasoning: crate::presets::AiReasoning::Minimal, context_chars: 3600, max_candidates: 10, max_output_tokens: 384, timeout_ms: 3200, enrich_count: 8, page_timeout_ms: 4500, enrich_budget_ms: 3800 };
+        let mut r1 = SearchResult::default();
+        r1.original_position = Some(1);
+        r1.title = "One".into();
+        r1.url = "https://example.com/1".into();
+        r1.snippet = Some("first result snippet text".into());
+        let mut r2 = r1.clone();
+        r2.original_position = Some(2);
+        let input = AiInput { results: vec![r1, r2], query: "test query".into(), purpose: None, settings, allow_followup: false, allow_evidence: false, allow_answer: false };
+        let task_client = client.clone();
+        let task = tokio::spawn(async move { task_client.suggest(input).await });
+        for _ in 0..40 {
+            if client.active.available_permits() < MAX_CONCURRENT { break; }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(client.active.available_permits(), MAX_CONCURRENT - 1);
+        task.abort();
+        let _ = task.await;
+        assert_eq!(client.active.available_permits(), MAX_CONCURRENT);
+    }
+}
 fn parse_quote(raw: &Value, count: usize) -> Option<QuoteProposal> {
     let obj = raw.as_object()?;
     let id = obj.get("id")?.as_u64()?;
@@ -327,7 +382,7 @@ pub struct AiInput {
 #[derive(Clone)]
 pub struct AiClient {
     client: reqwest::Client,
-    active: Arc<AtomicUsize>,
+    active: Arc<Semaphore>,
     protocol: AiProtocol,
     base_url: String,
     model: Option<String>,
@@ -409,7 +464,7 @@ const PLANNER_INSTRUCTIONS: &str = "You are a search query planner for web retri
 impl AiClient {
     pub fn from_config(client: reqwest::Client, config: &ServerConfig, keys: &LoadedKeys) -> Self {
         Self {
-            client, active: Arc::new(AtomicUsize::new(0)),
+            client, active: Arc::new(Semaphore::new(MAX_CONCURRENT)),
             protocol: config.ai_protocol, base_url: config.ai_base_url.clone(), model: config.ai_model.clone(),
             api_key: keys.ai.clone(), reasoning_style: config.ai_reasoning_style, provider_only: config.ai_provider_only.clone(),
             max_tokens_field: config.ai_max_tokens_field.clone(), pricing: config.ai_pricing.clone(),
@@ -424,9 +479,6 @@ impl AiClient {
         let Some(model) = self.model.clone().filter(|m| !m.trim().is_empty()) else {
             return (Vec::new(), ai_receipt_for("", self.protocol, "model_missing"));
         };
-        if self.active.load(Ordering::SeqCst) >= MAX_CONCURRENT {
-            return (Vec::new(), ai_receipt_for(&model, self.protocol, "busy"));
-        }
         let started = std::time::Instant::now();
         let max_queries = max_queries.clamp(1, 3);
         let instructions = PLANNER_INSTRUCTIONS.to_string();
@@ -478,7 +530,9 @@ impl AiClient {
                 AiProtocol::AnthropicCompatible => request.header("x-api-key", key).header("anthropic-version", "2023-06-01"),
             };
         }
-        self.active.fetch_add(1, Ordering::SeqCst);
+        let Ok(_permit) = self.active.clone().try_acquire_owned() else {
+            return (Vec::new(), ai_receipt_for(&model, self.protocol, "busy"));
+        };
         let response = request.send().await;
         let mut receipt = ai_receipt_for(&model, self.protocol, "upstream_error");
         let mut queries: Vec<String> = Vec::new();
@@ -514,7 +568,6 @@ impl AiClient {
                 }
             }
         }
-        self.active.fetch_sub(1, Ordering::SeqCst);
         receipt.latency_ms = started.elapsed().as_millis() as u64;
         (queries, receipt)
     }
@@ -529,9 +582,6 @@ impl AiClient {
         let Some(model) = self.model.clone().filter(|m| !m.trim().is_empty()) else {
             return Suggestion { receipt: ai_receipt_for("", self.protocol, "model_missing"), ..Default::default() };
         };
-        if self.active.load(Ordering::SeqCst) >= MAX_CONCURRENT {
-            return Suggestion { receipt: ai_receipt_for(&model, self.protocol, "busy"), ..Default::default() };
-        }
         let (prompt, count, llms_chars) = build_prompt(&input);
         let started = std::time::Instant::now();
         let timeout_ms = settings.timeout_ms;
@@ -546,7 +596,9 @@ impl AiClient {
             r.settings = receipt_settings(prompt_chars);
             Suggestion { receipt: r, ..Default::default() }
         };
-        self.active.fetch_add(1, Ordering::SeqCst);
+        let Ok(_permit) = self.active.clone().try_acquire_owned() else {
+            return Suggestion { receipt: ai_receipt_for(&model, self.protocol, "busy"), ..Default::default() };
+        };
         let instructions = adaptive_instructions(input.allow_followup, input.allow_evidence, input.allow_answer);
         let max_tokens = if input.allow_answer { settings.max_output_tokens.max(900) } else if input.allow_evidence { settings.max_output_tokens.max(640) } else if input.allow_followup { settings.max_output_tokens.max(512) } else { settings.max_output_tokens };
         let request_max_tokens = match self.reasoning_style { AiReasoningStyle::OpenRouter => max_tokens.max(760), _ => max_tokens };
@@ -628,7 +680,6 @@ impl AiClient {
                 }
             }
         };
-        self.active.fetch_sub(1, Ordering::SeqCst);
         result
     }
 }

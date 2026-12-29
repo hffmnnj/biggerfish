@@ -14,7 +14,7 @@ mod tinyfish;
 mod validate;
 
 use std::collections::HashMap;
-use std::sync::atomic::AtomicUsize;
+use tokio::sync::Semaphore;
 use std::sync::Arc;
 use axum::body::to_bytes;
 use axum::extract::{Request, State};
@@ -238,7 +238,7 @@ async fn main() {
         client: client.clone(),
         ai: ai_client,
         answer_checker: AnswerChecker::new(client),
-        followup_active: Arc::new(AtomicUsize::new(0)),
+        followup_active: Arc::new(Semaphore::new(crate::followup::MAX_ACTIVE)),
     });
     let app = Router::new().fallback(dispatch).with_state(state);
     let address = format!("{}:{}", config.host, config.port);

@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::AtomicUsize;
+use tokio::sync::Semaphore;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use std::sync::LazyLock;
@@ -28,7 +28,7 @@ pub struct AppState {
     pub client: reqwest::Client,
     pub ai: AiClient,
     pub answer_checker: AnswerChecker,
-    pub followup_active: Arc<AtomicUsize>,
+    pub followup_active: Arc<Semaphore>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
