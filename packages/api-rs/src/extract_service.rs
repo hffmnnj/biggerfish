@@ -80,7 +80,7 @@ pub async fn handle_extract(state: &AppState, input: ExtractInput) -> Result<Val
     // sections and tables missing) while native fails on JS/bot-wall sites;
     // the previous sequential fallback also stacked worst-case latency.
     fn richness(page: &ExtractedPage) -> (usize, usize) {
-        (page.chunks.len(), page.markdown.chars().count())
+        crate::extract::page_richness(page)
     }
     let tiny_key = state.keys.tinyfish.clone();
     let tiny_client = state.client.clone();

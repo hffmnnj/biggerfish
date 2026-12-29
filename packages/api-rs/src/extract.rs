@@ -595,6 +595,13 @@ pub fn score_chunks(chunks: &mut [RawChunk], query: &str, purpose: &str) {
     }
 }
 
+/// Richness ordering for choosing between fetch sources: chunk count first,
+/// then stored Markdown length. TinyFetch truncates long pages, so a native
+/// page with materially more chunks wins; ties keep the TinyFetch page.
+pub fn page_richness(page: &ExtractedPage) -> (usize, usize) {
+    (page.chunks.len(), page.markdown.chars().count())
+}
+
 pub fn select_passages(chunks: &mut Vec<RawChunk>, query: &str, purpose: &str, max_n: usize, source: &str, url: Option<&str>) -> Vec<Passage> {
     score_chunks(chunks, query, purpose);
     let mut indexed: Vec<(usize, &RawChunk)> = chunks.iter().enumerate().collect();

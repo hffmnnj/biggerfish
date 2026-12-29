@@ -60,12 +60,47 @@ Markdown only when a result has no passages/llms evidence. Offline A/B on
 (-74%), MCP text 32,057 -> 10,381 (-68%), plugin text 22,017 -> 12,080 (-45%),
 websearch 6,865 -> 5,823 (-15%). bun test 44/44.
 
+## Paired answer bench, dev cohort (Ember reader/judge)
+
+`bench-answers.ts` now accepts `--reader-model/--reader-effort` (default
+unchanged). Dev run: 8 DeepSearchQA dev questions, arms tinyfish vs
+biggerfish (balanced, candidate :4139 at v4), Ember medium reader+judge,
+3 searches / 2 fetches / 6 turns budgets, TinyFish start interval 4s.
+Complete: 16/16 graded-or-failed accounted.
+
+| Arm | Item F1 | Failed | Searches | Search p50 | Fetches non-OK |
+| --- | --- | --- | --- | --- | --- |
+| TinyFish native | 0.686 | 2 | 22 | 1.06s | 11/16 |
+| BiggerFish balanced | 0.583 | 1 | 24 | 10.10s | 11/16 |
+
+n=8 is noise-dominated (one question = 0.125 F1); direction matches prior
+cohorts (enhanced ≈ native within noise). Notable mechanics: the planner
+fired on 21/24 searches (36 planned queries), enrichment hit its 5.2s
+deadline at p50, and TinyFetch became rate-limited mid-run
+(`tinyfish_rate_limited`), after which the enrichment cooldown breaker
+served all 144 pages from native fetch (144/144) with no failures -
+the breaker working as designed, at a 1h default cooldown for 402s
+without Retry-After. Reader-side common fetches failed 11/16 in both
+arms (bench harness public-fetch limits, not BiggerFish).
+
 ## Post A+B+C matrix (candidate :4139, 24q)
 
 | Profile | Hit@1 final | MRR final | Wall p50 | Pages | Model cost/search |
 | --- | --- | --- | --- | --- | --- |
 | fast | 10 | 0.501 | 1.60s | - | $0.000094 (D1.3) |
 | balanced | 14 | 0.604 | 5.92s | 218/236 | $0.000248 (D1.3+Ember) |
+
+## G. Richer-page preference in search enrichment
+
+Search enrichment previously preferred TinyFetch pages over native ones even
+when TinyFetch truncated the page. Both sources now go through the shared
+`page_richness` ordering (chunks, then Markdown length; TinyFetch wins ties),
+matching the extract path. Measurement is confounded: TinyFetch Fetch was
+rate-limited during the post-G collect, so all 203 pages came from native
+fetch (llms_found 25 vs 33 with rescue available). Under native-only
+enrichment the returned order scored Hit@1 15 / MRR 0.639 (best yet, though
+TinyFish pool drifted +1 Hit@1 between runs) with Liquid 12 / 0.573 vs
+13 / 0.569 pre-G. No regression signal; re-measure when Fetch quota recovers.
 
 ## D. Ranking weights v4 + D1.3 vs Ultra
 

@@ -402,11 +402,18 @@ pub async fn handle_search(state: &AppState, input: SearchInput) -> Result<Value
             let mut per_result_llms: HashMap<usize, Vec<LlmsDoc>> = HashMap::new();
             let mut native_fallback_pages = 0usize;
             for (index, result) in prepared.iter().enumerate().take(settings.count) {
-                if let Some(page) = raw_by_url.get(&result.url).and_then(|raw| extracted_from_tinyfetch(raw, &input.query, input.purpose.as_deref().unwrap_or(""), 4000)) {
-                    per_result_pages.insert(index, page);
-                } else if let Some(page) = native_by_url.get(&result.url) {
-                    per_result_pages.insert(index, page.clone());
+                let tiny_page = raw_by_url.get(&result.url).and_then(|raw| extracted_from_tinyfetch(raw, &input.query, input.purpose.as_deref().unwrap_or(""), 4000));
+                let native_page = native_by_url.get(&result.url);
+                let use_native = match (&tiny_page, native_page) {
+                    (Some(t), Some(n)) => crate::extract::page_richness(n) > crate::extract::page_richness(t),
+                    (None, Some(_)) => true,
+                    _ => false,
+                };
+                if use_native {
+                    per_result_pages.insert(index, native_page.unwrap().clone());
                     native_fallback_pages += 1;
+                } else if let Some(page) = tiny_page {
+                    per_result_pages.insert(index, page);
                 }
                 let normalized = llms_candidates_for_url(&result.url).into_iter().map(|u| u.trim_end_matches('/').to_ascii_lowercase()).collect::<HashSet<_>>();
                 let matched: Vec<LlmsDoc> = llms_docs.iter().filter(|d| normalized.contains(&d.url.trim_end_matches('/').to_ascii_lowercase())).cloned().collect();
