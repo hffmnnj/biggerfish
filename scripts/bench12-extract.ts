@@ -15,7 +15,7 @@ const CASES: Case[] = [
   { id: "python-dataclasses", url: "https://docs.python.org/3/library/dataclasses.html", query: "dataclass field default_factory mutable default", expect: { code: true, min_md: 2000, must_contain: ["default_factory"] } },
   { id: "mdn-urlsearchparams", url: "https://developer.mozilla.org/en-US/docs/Web/API/URLSearchParams/get", query: "URLSearchParams.get() returns value", expect: { code: true, min_md: 300 } },
   { id: "rfc9110", url: "https://www.rfc-editor.org/rfc/rfc9110.html", query: "Retry-After header delay seconds", expect: { min_md: 3000, must_contain: ["Retry-After"] } },
-  { id: "wikipedia-404", url: "https://en.wikipedia.org/wiki/HTTP_404", query: "404 Not Found server cannot find resource", expect: { min_md: 3000, table: true, must_contain: ["404"] } },
+  { id: "wikipedia-status-codes", url: "https://en.wikipedia.org/wiki/List_of_HTTP_status_codes", query: "404 Not Found status code meaning", expect: { min_md: 3000, table: true, must_contain: ["404", "Not Found"] } },
   { id: "tinyfish-docs", url: "https://docs.tinyfish.ai/tinysearch/api/search", query: "TinySearch API search parameters", expect: { min_md: 500 } },
   { id: "example-tiny", url: "https://example.com/", query: "example domain", expect: { empty_ok: true } },
 ];
