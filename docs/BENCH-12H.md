@@ -503,6 +503,20 @@ Pooled paired AA estimate over 4 runs (v4, final-auto, planfinal,
 gatefinal): DSQA +3.01 pts, BC +6.25 pts -> 74.3 (was 75.6 on 3 runs).
 TinyFetch still rate-limited at the 21:06 MST probe.
 
+## Refiner evidence expansion: best page passage (adopted)
+
+`build_prompt` now adds each candidate's best-rated page passage
+(`d1_relevance`, then chunk score) as a `page` evidence entry at 22%
+of the row budget, deduped against snippet and llms.txt text; the
+row-budget accounting is unchanged so prompts stay within
+`context_chars`. Balanced collects on :4140 vs the timeout3200
+baseline (17/16 returned, MRR 0.729/0.688, liquid-missing 6/7):
+evidence runs 18/19 (MRR 0.750/0.792), liquid-missing 6/5, wall
+p50 7.1/6.6s vs 7.1/7.4s. Pre-registered bar (total >=34/48, mean
+MRR >0.7085, no replicate <16) met at 37/48 and 0.771. Adopted for
+all profiles via `build_prompt`.
+
+
 
 
 
