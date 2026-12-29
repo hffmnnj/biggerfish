@@ -210,7 +210,7 @@ async fn upstream_error(response: reqwest::Response, label: &str) -> ApiError {
     }
 }
 
-pub async fn search_tinyfish(client: &reqwest::Client, input: &SearchInput, api_key: &str, endpoint: &str, timeout_ms: u64) -> Result<SearchResponse, ApiError> {
+async fn search_tinyfish_once(client: &reqwest::Client, input: &SearchInput, api_key: &str, endpoint: &str, timeout_ms: u64) -> Result<SearchResponse, ApiError> {
     let url = format!("{}?{}", endpoint, query_string(input));
     let response = client.get(&url)
         .header("X-API-Key", api_key)
@@ -240,6 +240,34 @@ pub async fn search_tinyfish(client: &reqwest::Client, input: &SearchInput, api_
         results,
         extra: Map::new(),
     })
+}
+
+fn retry_wait_ms(retry_after: Option<&str>, attempt: u32) -> u64 {
+    retry_after.and_then(|v| v.trim().parse::<u64>().ok()).map(|s| s.saturating_mul(1000))
+        .unwrap_or(600 * attempt as u64)
+}
+
+/// Search with bounded retries on rate-limit/unavailable responses.
+/// The caller's timeout budget covers all attempts plus waits; a retry
+/// only starts when the remaining budget fits the wait plus a fresh try.
+pub async fn search_tinyfish(client: &reqwest::Client, input: &SearchInput, api_key: &str, endpoint: &str, timeout_ms: u64) -> Result<SearchResponse, ApiError> {
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    let mut attempt = 0u32;
+    loop {
+        attempt += 1;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match search_tinyfish_once(client, input, api_key, endpoint, remaining.as_millis().max(1) as u64).await {
+            Ok(response) => return Ok(response),
+            Err(error) => {
+                let retryable = matches!(error.code.as_str(), "tinyfish_rate_limited" | "tinyfish_unavailable");
+                if !retryable || attempt >= 3 { return Err(error); }
+                let wait_ms = retry_wait_ms(error.retry_after.as_deref(), attempt).min(3000);
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining <= Duration::from_millis(wait_ms.saturating_add(250)) { return Err(error); }
+                tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+            }
+        }
+    }
 }
 
 pub fn fetch_input_to_json(input: &FetchInput) -> Value {
@@ -352,5 +380,56 @@ mod cooldown_tests {
         assert_eq!(first.code, "tinyfish_rate_limited");
         assert_eq!(second.code, "tinyfish_rate_limited");
         assert!(second.message.contains("cooling down"));
+    }
+    fn test_input() -> SearchInput {
+        SearchInput { query: "retry probe".to_string(), purpose: None, location: None, language: None, include_domains: None, exclude_domains: None, domain_type: None, after_date: None, before_date: None, recency_minutes: None, pub_year_min: None, pub_year_max: None, page: 0, page_set: false, include_thumbnail: None, fetch: None, rerank: true, profile: None, reasoning: None, context_chars: None, followup: None, evidence: None, answer: None, verify_answer: None, enrich: None }
+    }
+    #[tokio::test]
+    async fn search_retries_once_on_429_then_succeeds() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/search", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for attempt in 0..2 {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request).await.unwrap();
+                if attempt == 0 {
+                    stream.write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+                } else {
+                    let body = "{\"query\":\"retry probe\",\"total_results\":1,\"page\":0,\"results\":[{\"position\":1,\"title\":\"Example\",\"url\":\"https://example.com/\",\"snippet\":\"ok\"}]}";
+                    let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+                    stream.write_all(resp.as_bytes()).await.unwrap();
+                }
+            }
+        });
+        let client = reqwest::Client::new();
+        let out = search_tinyfish(&client, &test_input(), "test", &endpoint, 5000).await.unwrap();
+        server.await.unwrap();
+        assert_eq!(out.results.len(), 1);
+        assert_eq!(out.results[0].title, "Example");
+    }
+    #[tokio::test]
+    async fn search_gives_up_after_three_rate_limits() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use std::sync::{Arc, Mutex as StdMutex};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/search", listener.local_addr().unwrap());
+        let hits = Arc::new(StdMutex::new(0usize));
+        let hits2 = hits.clone();
+        let server = tokio::spawn(async move {
+            for _ in 0..3 {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request).await.unwrap();
+                *hits2.lock().unwrap() += 1;
+                stream.write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+            }
+        });
+        let client = reqwest::Client::new();
+        let err = search_tinyfish(&client, &test_input(), "test", &endpoint, 5000).await.unwrap_err();
+        server.await.unwrap();
+        assert_eq!(err.code, "tinyfish_rate_limited");
+        assert_eq!(*hits.lock().unwrap(), 3);
     }
 }
